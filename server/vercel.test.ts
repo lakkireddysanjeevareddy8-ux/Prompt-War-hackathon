@@ -15,6 +15,7 @@ const upstream=vi.fn<typeof fetch>(async input=>{
 
 beforeAll(async()=>{
   vi.stubEnv('GEMINI_API_KEY','')
+  vi.stubEnv('GEMINI_MODEL','  gemini-flash-lite-latest  ')
   vi.stubGlobal('fetch',upstream)
   const routes={
     '/api/healthz':(await import('./vercel-entry/healthz.ts')).default,
@@ -80,6 +81,8 @@ describe('Vercel entry points',()=>{
   it('reports briefing readiness and preserves query validation and fallback',async()=>{
     const readiness=await request(base+'/api/briefing')
     expect(readiness.status).toBe(200)
+    expect(readiness.headers.get('x-resq-gemini-model')).toBe('gemini-flash-lite-latest')
+    expect(readiness.headers.get('x-resq-gemini-model-source')).toBe('runtime-env')
     expect(await readiness.json()).toEqual({status:'ok',requiredQuery:['open','held','delivered','restricted','stopped']})
     const response=await request(base+'/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0')
     expect(response.status).toBe(200)

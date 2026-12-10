@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
-import { briefingQueryKeys, createGemini, createWeather, parseCounts } from './integrations.ts'
+import { briefingQueryKeys, createGemini, createWeather, parseCounts, resolveGeminiModel } from './integrations.ts'
 import { createIntake } from './intake.ts'
 import { intakeReport } from './requestBody.ts'
 
@@ -17,9 +17,10 @@ export type ApiPath = '/healthz' | '/api/weather' | '/api/briefing' | '/api/inta
 export function createRequestHandler(options:HandlerOptions = {}) {
   const root=resolve(options.dist??'dist')
   const weather=createWeather(options.fetcher??fetch)
-  const model=options.model??'gemini-2.5-flash-lite'
-  const briefing=createGemini(options.fetcher??fetch,options.geminiKey,model)
-  const intake=createIntake(options.fetcher??fetch,options.geminiKey,model)
+  const model=resolveGeminiModel(options.model)
+  const key=options.geminiKey?.trim()
+  const briefing=createGemini(options.fetcher??fetch,key,model)
+  const intake=createIntake(options.fetcher??fetch,key,model)
   return async (request:IncomingMessage,response:ServerResponse,route?:ApiPath)=>{
     response.setHeader('X-Content-Type-Options','nosniff')
     response.setHeader('Referrer-Policy','no-referrer')

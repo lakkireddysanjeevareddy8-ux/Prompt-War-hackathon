@@ -3,6 +3,9 @@ export type WeatherReading = { source: 'live' | 'stale'; observedAt: string; tem
 export type WeatherResult = WeatherReading | { source: 'unavailable' }
 type Fetch = typeof fetch
 
+export const defaultGeminiModel='gemini-flash-lite-latest'
+export const resolveGeminiModel=(value?:string)=>value?.trim()||defaultGeminiModel
+
 const counts = ['open','held','delivered','restricted'] as const
 export const briefingQueryKeys = [...counts,'stopped'] as const
 export function parseCounts(query: URLSearchParams): Counts | undefined {
