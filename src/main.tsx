@@ -1,7 +1,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { motion, useReducedMotion } from 'motion/react'
-import { Activity, CircleStop, ClipboardList, FlaskConical, LayoutDashboard, Map, Menu, Package, PanelLeftClose, Play, Radar, Route, ShieldCheck, Siren, Truck, Waypoints, X } from 'lucide-react'
+import { Activity, ChevronRight, CircleStop, ClipboardList, FlaskConical, LayoutDashboard, Map, Menu, Package, PanelLeftClose, Play, Radar, Route, ShieldCheck, Siren, Truck, Waypoints, X } from 'lucide-react'
 import { useOperations } from './store'
 import { Dashboard } from './ui/Dashboard'
 import { MapPanel } from './ui/MapPanel'
@@ -12,7 +12,7 @@ import { useWeather } from './ui/Monitoring'
 import './style.css'
 
 const views=[
-  {id:'command',label:'Command Centre',icon:LayoutDashboard,description:'Krishna Flood Response · Andhra Pradesh'},
+  {id:'command',label:'Command Centre',icon:LayoutDashboard,description:'Krishna flood response · Vijayawada, Andhra Pradesh'},
   {id:'map',label:'Operational Map',icon:Map,description:'Sites, vehicles and hazard-aware routes in the disaster digital twin'},
   {id:'swarm',label:'Swarm Intelligence',icon:Waypoints,description:'Seven specialized agents working from a shared operational state'},
   {id:'fleet',label:'Fleet Management',icon:Truck,description:'Vehicle capacity, last simulated position and availability'},
@@ -92,25 +92,28 @@ function App() {
     <aside className="sidebar" id="navigation" role={mobile?'dialog':undefined} aria-modal={mobile||undefined} aria-label={mobile?'Operations navigation':undefined}>
       {mobile&&<button ref={closeButton} className="icon-btn mobile-close" aria-label="Close navigation" onClick={closeNavigation}><X size={18}/></button>}
       <div className="brand"><span className="brand-mark"><Radar size={23}/></span><div><strong>RESQ <em>SWARM</em></strong><small>EMERGENCY OPERATIONS</small></div></div>
-      <span className="nav-label">WORKSPACE</span>
-      <nav aria-label="Operations">{views.map(({id,label,icon:Icon})=><button key={id} aria-current={id===view?'page':undefined} aria-label={label} onClick={()=>navigate(id)} title={label}><Icon size={17}/><span>{label}</span></button>)}</nav>
+      <nav aria-label="Operations">{[
+        {label:'Incident overview',items:views.slice(0,3)},
+        {label:'Field operations',items:views.slice(3,7)},
+        {label:'Exercise and audit',items:views.slice(7)},
+      ].map(group=><div className="nav-group" key={group.label}><span className="nav-label">{group.label}</span>{group.items.map(({id,label,icon:Icon})=><button key={id} aria-current={id===view?'page':undefined} aria-label={label} onClick={()=>navigate(id)} title={label}><Icon size={17}/><span>{label}</span></button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="operator"><span className="avatar"><ShieldCheck size={17}/></span><div><strong>Incident operator</strong><small>Local simulation</small></div></div>
         <button className="icon-btn sidebar-collapse" title={collapsed?'Expand sidebar':'Collapse sidebar'} aria-label={collapsed?'Expand sidebar':'Collapse sidebar'} aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}><PanelLeftClose size={17}/></button>
       </div>
     </aside>
     <div className="workspace" inert={mobile}>
-      <header className="topbar"><div className="top-context"><button ref={menuButton} className="icon-btn mobile-toggle" aria-label="Toggle navigation" aria-controls="navigation" aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Menu size={20}/></button><Siren size={16}/><span>Operations / <strong>{item.label}</strong></span></div>
+      <header className="topbar"><div className="top-context"><button ref={menuButton} className="icon-btn mobile-toggle" aria-label="Toggle navigation" aria-controls="navigation" aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Menu size={20}/></button><Siren size={17}/><span>Operations <ChevronRight size={12} aria-hidden="true"/> <strong>{item.label}</strong></span></div>
         <div className="top-actions"><span className="pill amber"><i/> SIMULATION</span><button className={state.stopped?'primary':'danger'} onClick={()=>send({type:'stop',value:!state.stopped})}>{state.stopped?<Play size={15}/>:<CircleStop size={15}/>} {state.stopped?'Resume operations':'Emergency stop'}</button></div>
       </header>
       <main id="main" tabIndex={-1}>
-        <div className="page-head"><div><p className="eyebrow"><span/> INCIDENT AP–01</p><h1 tabIndex={-1} ref={title}>{item.label}</h1><p>{item.description}</p></div>
-          <div className="page-controls"><span className="step">SIM STEP <strong>{String(state.tick).padStart(2,'0')}</strong></span><label className="toggle"><input type="checkbox" checked={state.approval} onChange={e=>send({type:'approval',value:e.target.checked})}/> Require dispatch approval</label></div>
+        <div className="page-head"><div><p className="eyebrow">INCIDENT AP–01</p><h1 tabIndex={-1} ref={title}>{item.label}</h1><p>{item.description}</p></div>
+          <div className="page-controls"><span className="step">SIM STEP <strong>{String(state.tick).padStart(2,'0')}</strong></span><label className="toggle approval-toggle"><input type="checkbox" checked={state.approval} onChange={e=>send({type:'approval',value:e.target.checked})}/> Require dispatch approval</label></div>
         </div>
         {state.stopped&&<p className="banner red" role="status">Emergency stop engaged. New dispatches and vehicle movement are paused.</p>}
         {error&&<p className="banner red" role="alert">{error}</p>}
         {warning&&<p className="banner amber" role="status">{warning}</p>}
         <motion.div key={view} initial={reduced?false:{opacity:0,y:5}} animate={{opacity:1,y:0}} transition={{duration:reduced?0:.16}}>{pages[view]}</motion.div>
-        <footer><span>Every Second. Every Resource. Every Life.</span><span>Fictional incident · Regional weather and device location labeled separately</span></footer>
+        <footer><span>RESQ SWARM · Incident AP–01</span><span>Fictional incident · Regional weather and device location labeled separately</span></footer>
       </main>
     </div>
   </div>

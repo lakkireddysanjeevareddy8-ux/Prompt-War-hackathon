@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ClipboardPenLine } from 'lucide-react'
+import { ClipboardCheck, ClipboardPenLine, CornerDownRight, FileText, LoaderCircle, ScanLine } from 'lucide-react'
 import { supplies, type ReliefInput, type State, type Supply, type Urgency } from '../model'
 import type { IntakeDraft, IntakeFailure, IntakeResult } from '../../shared/intake'
 import { validateIntake } from '../../shared/intake'
@@ -55,8 +55,14 @@ export function RequestIntake({state,send}:{state:State;send:Send}) {
     setReview(current=>current&&({...current,lines:current.lines.map(line=>line.id===id?{...line,...value}:line)}))
   }
   return <section className="panel intake-panel" aria-labelledby="intake-heading">
-    <header className="panel-head"><div><h2 id="intake-heading"><ClipboardPenLine size={17}/> Emergency request intake</h2><p>Extract a report with Gemini, then confirm it for swarm planning.</p></div></header>
-    <form className="stack-form" onSubmit={async event=>{
+    <header className="panel-head"><div><h2 id="intake-heading"><ClipboardPenLine size={17}/> Emergency request intake</h2><p>Review extracted supply requests before sending them to the swarm.</p></div>
+      <div className="intake-steps" aria-label="Intake progress">
+        <span className={!review?'intake-current':''}><FileText size={14}/> Report</span>
+        <CornerDownRight size={13} aria-hidden="true"/>
+        <span className={review?'intake-current':''}><ClipboardCheck size={14}/> Operator review</span>
+      </div>
+    </header>
+    <form className="stack-form intake-composer" aria-busy={busy} onSubmit={async event=>{
       event.preventDefault()
       setBusy(true);setReview(undefined);setStatus('')
       try {
@@ -65,10 +71,11 @@ export function RequestIntake({state,send}:{state:State;send:Send}) {
         else openReview(undefined,reasons[result.reason])
       } finally {setBusy(false)}
     }}>
-      <label>Incident report<textarea ref={reportField} required minLength={10} maxLength={2000} rows={3} value={report} onChange={event=>setReport(event.target.value)} disabled={busy} aria-describedby="report-guidance"/></label>
-      <small id="report-guidance">Extraction sends this text to Google Gemini. Keep names, contact details and sensitive field information out of the report.</small>
-      <div className="row-actions"><button className="primary" disabled={busy}>{busy?'Extracting…':'Extract with Gemini'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setStatus('');openReview()}}>Enter manually</button></div>
+      <label>Incident report<textarea ref={reportField} required minLength={10} maxLength={2000} rows={4} value={report} onChange={event=>setReport(event.target.value)} disabled={busy} aria-describedby="report-guidance" placeholder="Describe the location, people affected, supplies needed and hazards reported."/></label>
+      <div className="intake-guidance"><small id="report-guidance">Extraction sends this text to Google Gemini. Keep names, contact details and sensitive field information out of the report.</small><small className="intake-length">{report.length} / 2000</small></div>
+      <div className="row-actions"><button className="primary" disabled={busy}>{busy?<LoaderCircle className="process-spinner" size={15}/>:<ScanLine size={15}/>} {busy?'Extracting…':'Extract with Gemini'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>{setStatus('');openReview()}}>Enter manually</button></div>
     </form>
+    {busy&&<p className="intake-processing" role="status"><LoaderCircle className="process-spinner" size={16}/> Extracting location, urgency and supply quantities. Your report stays a draft until you confirm it.</p>}
     {status&&<p ref={confirmation} className="empty" role="status" tabIndex={-1}>{status}</p>}
     {review&&<form className="stack-form intake-review" aria-labelledby="review-heading" onSubmit={event=>{
       event.preventDefault()
@@ -82,8 +89,9 @@ export function RequestIntake({state,send}:{state:State;send:Send}) {
         requestAnimationFrame(()=>confirmation.current?.focus())
       }
     }}>
-      <h3 id="review-heading" tabIndex={-1} ref={heading}>Review and confirm</h3>
-      <p role="status">{review.notice}</p>
+      <div className="intake-review-title"><h3 id="review-heading" tabIndex={-1} ref={heading}>Review and confirm</h3>
+        <span className={`pill ${review.draft?'teal':'amber'}`}><i/>{review.draft?'Gemini extraction':'Manual review'}</span></div>
+      <p className={`review-notice ${review.draft?'':'review-manual'}`} role="status">{review.notice}</p>
       {review.draft&&<dl className="intake-facts"><dt>Reported location</dt><dd>{review.draft.location??'Missing or ambiguous'}</dd>
         <dt>Reported risks</dt><dd>{review.draft.risks.join(', ')||'None extracted'}</dd>
         <dt>Missing information</dt><dd>{review.draft.missing.join(', ')||'None flagged'}</dd></dl>}

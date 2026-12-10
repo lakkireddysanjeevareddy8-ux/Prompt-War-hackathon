@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Activity, ArrowLeft, ArrowRight, Bot, CloudRain, ClipboardCheck, Download, ListChecks, Package, Route, ShieldCheck, Truck } from 'lucide-react'
-import type { Agent, State } from '../model'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
+import { Activity, ArrowLeft, ArrowRight, CloudRain, ClipboardCheck, Download, ListChecks, Package, Route, ShieldCheck, Truck } from 'lucide-react'
+import type { Agent, Entry, State } from '../model'
 import { MapPanel } from './MapPanel'
 import { BriefingPanel } from './Monitoring'
 import { environment } from '../orchestrator'
@@ -17,16 +18,42 @@ const agents = [
 ] as const
 export function Feed({state,limit=6,filter}:{state:State;limit?:number;filter?:Agent}) {
   const entries=state.audit.filter(e=>!filter||e.agent===filter).slice(-limit).reverse()
-  return entries.length?<ol className="feed">{entries.map(e=><li key={e.seq}>
-    <span className={`feed-icon ${e.agent==='Safety'?'red':e.agent==='Weather'?'amber':'teal'}`}>{e.agent==='Safety'?<ShieldCheck size={14}/>:e.agent==='Weather'?<CloudRain size={14}/>:<Bot size={14}/>}</span>
-    <div><strong>{e.agent}</strong><small>{e.text}</small></div><time>#{e.seq}</time>
-  </li>)}</ol>:<p className="empty">No decisions recorded for this filter.</p>
+  const latestSeen=useRef(state.seq)
+  const reduced=useReducedMotion()
+  const previous=latestSeen.current
+  useEffect(()=>{latestSeen.current=state.seq},[state.seq])
+  return entries.length?<ol className="feed">{entries.map(e=>{
+    const Icon=agents.find(agent=>agent.name===e.agent)?.icon??Activity
+    const fresh=e.seq>previous&&!reduced
+    return <motion.li key={e.seq} initial={fresh?{opacity:.45,x:-4}:false} animate={{opacity:1,x:0}} transition={{duration:.22}}>
+      <span className={`feed-icon ${e.agent==='Safety'?'red':e.agent==='Weather'?'amber':'teal'}`}><Icon size={14}/></span>
+      <div className="feed-copy"><div className="feed-heading"><strong>{e.agent}</strong><span>Step {e.tick}{e.mission?` · ${e.mission.id}`:''}</span></div><small>{e.text}</small></div>
+      <span className="feed-sequence" aria-label={`Event ${e.seq}`}>#{e.seq}</span>
+    </motion.li>
+  })}</ol>:<p className="empty">No decisions recorded for this filter.</p>
 }
 export function Intelligence({state}:{state:State}) {
   const [filter,setFilter]=useState<Agent>()
-  return <><div className="agent-grid">{agents.map(({name,title,icon:Icon,description})=><button className="panel agent-card" key={name} aria-pressed={filter===name} onClick={()=>setFilter(filter===name?undefined:name)}>
-    <Icon size={19} className="teal"/><strong>{title}</strong><small>{description}</small><span className="pill teal">{state.audit.filter(e=>e.agent===name).length} logged decisions</span>
-  </button>)}</div><section className="panel"><header className="panel-head"><h2><Activity size={17}/> {filter??'Swarm'} decision log</h2>{filter&&<button className="secondary" onClick={()=>setFilter(undefined)}>Show all</button>}</header><Feed state={state} limit={40} filter={filter}/></section></>
+  const activity=useMemo(()=>{
+    const index=new Map<Agent,{count:number;latest:Entry}>()
+    for(const entry of state.audit) index.set(entry.agent,{count:(index.get(entry.agent)?.count??0)+1,latest:entry})
+    return index
+  },[state.audit])
+  return <div className="stack">
+    <section className="panel agents-panel" aria-labelledby="agents-title">
+      <header className="panel-head"><div><h2 id="agents-title"><Activity size={17}/> Agent activity</h2><p>Filter the shared decision log by agent.</p></div>
+        <span className="panel-count">{state.audit.length} retained events</span></header>
+      <div className="agent-grid">{agents.map(({name,title,icon:Icon,description})=>{
+        const entry=activity.get(name)
+        return <button className="agent-card" key={name} aria-pressed={filter===name} onClick={()=>setFilter(filter===name?undefined:name)}>
+          <span className="agent-card-top"><span className="metric-icon teal"><Icon size={17}/></span><span className="agent-count">{entry?.count??0} events</span></span>
+          <strong>{title}</strong><small>{description}</small>
+          <span className="agent-last"><i className={entry?'recorded':''}/>{entry?`Last logged · step ${entry.latest.tick}${entry.latest.mission?` · ${entry.latest.mission.id}`:''}`:'No retained activity'}</span>
+        </button>
+      })}</div>
+    </section>
+    <section className="panel"><header className="panel-head"><div><h2><Activity size={17}/> {filter??'Swarm'} decision log</h2><p>Simulation steps and mission IDs connect related agent decisions.</p></div>{filter&&<button className="secondary" onClick={()=>setFilter(undefined)}>Show all</button>}</header><Feed state={state} limit={40} filter={filter}/></section>
+  </div>
 }
 function exportAudit(state:State) {
   const blob=new Blob([JSON.stringify({source:'simulation',tick:state.tick,audit:state.audit},null,2)],{type:'application/json'})

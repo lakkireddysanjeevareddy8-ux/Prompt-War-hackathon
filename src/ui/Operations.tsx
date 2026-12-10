@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { CloudRain, FlaskConical, Package, Plus, Truck } from 'lucide-react'
-import { supplies, open, type State, type Supply, type Urgency } from '../model'
+import { ArrowRight, CloudRain, FlaskConical, Package, Plus, Route, Truck } from 'lucide-react'
+import { supplies, open, type Event, type State, type Supply, type Urgency } from '../model'
 import { reserved } from '../agents/inventory'
 import { demand, score } from '../agents/demand'
 import { environment } from '../orchestrator'
@@ -8,6 +8,7 @@ import { siteName, status, type Send } from './Missions'
 import { RequestIntake } from './RequestIntake'
 import { FieldPosition } from './FieldPosition'
 import { forecast } from '../agents/forecast'
+import { useOperations } from '../store'
 
 export function Fleet({state,send}:{state:State;send:Send}) {
   return <section className="panel"><header className="panel-head"><div><h2><Truck size={17}/> Response fleet</h2><p>Simulated positions follow the scenario. A GPS report is a separate one-time device reading.</p></div></header>
@@ -61,22 +62,58 @@ export function Requests({state,send}:{state:State;send:Send}) {
     </form>
   </section></div></div>
 }
+function scenarioMetrics(state:State) {
+  const hub=state.warehouses.find(w=>w.site==='west')
+  return [
+    {label:'Road restrictions',value:environment(state).excluded.size,tone:'red'},
+    {label:'Vehicles operational',value:state.vehicles.filter(v=>!v.broken).length,tone:'blue'},
+    {label:'Missions on hold',value:state.missions.filter(m=>m.status==='held').length,tone:'amber'},
+    {label:'Gollapudi water available',value:(hub?.stock.Water??0)-reserved(state,'west','Water'),tone:'teal'},
+  ]
+}
+
 export function Simulation({state,send,reset}:{state:State;send:Send;reset:()=>void}) {
   const [rain,setRain]=useState('')
   const [confirmReset,setConfirmReset]=useState(false)
+  const [impact,setImpact]=useState<{label:string;before:ReturnType<typeof scenarioMetrics>;after:ReturnType<typeof scenarioMetrics>;events:string[]}>()
   const env=environment(state)
-  return <div className="split"><section className="panel"><header className="panel-head"><div><h2><FlaskConical size={17}/> Scenario controls</h2><p>Each event goes through the swarm orchestrator.</p></div></header>
+  const displayed=impact?.after??scenarioMetrics(state)
+  function run(label:string,event:Event) {
+    if (!send(event)) return false
+    const updated=useOperations.getState().state
+    setImpact({label,before:scenarioMetrics(state),after:scenarioMetrics(updated),
+      events:updated.audit.filter(entry=>entry.seq>state.seq).slice(-3).map(entry=>entry.text)})
+    return true
+  }
+  return <div className="stack simulation">
+    <section className="panel scenario-impact" aria-labelledby="impact-title">
+      <header className="panel-head"><div><h2 id="impact-title"><FlaskConical size={17}/> {impact?'Scenario impact':'Scenario baseline'}</h2><p>{impact?`${impact.label} · before and after`:'Apply a disruption to compare the real changes.'}</p></div>
+        {impact&&<span className="pill amber"><i/>Exercise applied</span>}</header>
+      <dl className="impact-metrics" aria-live="polite">{displayed.map(({label,value,tone},index)=>{
+        const previous=impact?.before[index].value
+        const delta=previous===undefined?0:value-previous
+        return <div key={label} className="impact-metric"><dt>{label}</dt><dd>{previous!==undefined&&<><span aria-label={`Before: ${previous}`}>{previous}</span><ArrowRight size={14} aria-hidden="true"/></>}<strong className={tone} aria-label={previous===undefined?undefined:`After: ${value}`}>{value}</strong></dd>
+          {impact&&<dd className="impact-delta"><small>{delta===0?'No change':`${delta>0?'+':''}${delta} change`}</small></dd>}</div>
+      })}</dl>
+      {impact&&impact.events.length>0&&<ul className="impact-events" aria-label="Latest effects">{impact.events.map((event,index)=><li key={index}>{event}</li>)}</ul>}
+    </section>
+    <div className="split simulation-actions"><section className="panel"><header className="panel-head"><div><h2><FlaskConical size={17}/> Scenario controls</h2><p>Each event goes through the swarm orchestrator.</p></div></header>
     <div className="stack-form">
       <div className="weather"><CloudRain size={27}/><div><strong>{state.rain} mm</strong><small>Simulated rainfall · {env.exposed.size} flooded links</small></div></div>
-      <form className="inline-form" onSubmit={e=>{e.preventDefault();if(send({type:'rain',value:Number(rain)}))setRain('')}}><label>Rainfall in mm<input required type="number" min={0} max={300} value={rain} placeholder={String(state.rain)} onChange={e=>setRain(e.target.value)}/></label><button className="primary">Apply rainfall</button></form>
-      <button className="secondary" onClick={()=>send({type:'rain',value:85})}>Budameru flood · 85 mm</button>
-      <button className="secondary" onClick={()=>send({type:'rain',value:120})}>Severe rainfall · 120 mm</button>
-      <button className="secondary" onClick={()=>send({type:'stock',site:'west',supply:'Water',units:0})}>Exhaust Gollapudi water stock</button>
-      <button className="secondary" onClick={()=>send({type:'vehicle',id:'V01',broken:!state.vehicles.find(v=>v.id==='V01')?.broken})}>Toggle Falcon 01 breakdown</button>
+      <form className="inline-form" onSubmit={e=>{e.preventDefault();if(run('Custom rainfall',{type:'rain',value:Number(rain)}))setRain('')}}><label>Rainfall in mm<input required type="number" min={0} max={300} value={rain} placeholder={String(state.rain)} onChange={e=>setRain(e.target.value)}/></label><button className="primary">Apply rainfall</button></form>
+      <div className="scenario-presets" aria-label="Disruption presets">
+        <button className="scenario-button" onClick={()=>run('Budameru flood',{type:'rain',value:85})}><CloudRain size={17}/><span>Budameru flood · 85 mm</span><ArrowRight size={14}/></button>
+        <button className="scenario-button" onClick={()=>run('Severe rainfall',{type:'rain',value:120})}><CloudRain size={17}/><span>Severe rainfall · 120 mm</span><ArrowRight size={14}/></button>
+        <button className="scenario-button" onClick={()=>run('Gollapudi water shortage',{type:'stock',site:'west',supply:'Water',units:0})}><Package size={17}/><span>Exhaust Gollapudi water stock</span><ArrowRight size={14}/></button>
+        <button className="scenario-button" onClick={()=>{
+          const broken=!state.vehicles.find(v=>v.id==='V01')?.broken
+          run(broken?'Falcon 01 breakdown':'Falcon 01 restored',{type:'vehicle',id:'V01',broken})
+        }}><Truck size={17}/><span>Toggle Falcon 01 breakdown</span><ArrowRight size={14}/></button>
+      </div>
       <button className="danger" onClick={()=>setConfirmReset(true)}>Reset scenario</button>
-      {confirmReset&&<div className="reset-box" role="group" aria-label="Confirm simulation reset"><p>This clears local missions, requests and audit history.</p><div className="row-actions"><button className="danger" onClick={()=>{reset();setConfirmReset(false)}}>Confirm reset</button><button className="secondary" onClick={()=>setConfirmReset(false)}>Cancel</button></div></div>}
+      {confirmReset&&<div className="reset-box" role="group" aria-label="Confirm simulation reset"><p>This clears local missions, requests and audit history.</p><div className="row-actions"><button className="danger" onClick={()=>{reset();setImpact(undefined);setConfirmReset(false)}}>Confirm reset</button><button className="secondary" onClick={()=>setConfirmReset(false)}>Cancel</button></div></div>}
     </div>
-  </section><section className="panel"><header className="panel-head"><div><h2>Road restrictions</h2><p>Manual closures and weather exclusions</p></div></header>
-    {state.roads.map(r=><article className="data-row" key={r.id}><div><strong>{r.id}</strong><small>{r.closed?'Operator closure':env.exposed.has(r.id)?'Flooded':'Open'} · {r.minutes} min nominal</small></div><button className={r.closed?'secondary':'danger'} onClick={()=>send({type:'road',id:r.id,closed:!r.closed})}>{r.closed?'Reopen':'Close road'}<span className="sr-only"> {r.id}</span></button></article>)}
-  </section></div>
+  </section><section className="panel"><header className="panel-head"><div><h2><Route size={17}/> Road restrictions</h2><p>Manual closures and weather exclusions</p></div></header>
+    {state.roads.map(r=><article className="data-row" key={r.id}><div><strong>{r.id}</strong><small>{r.closed?'Operator closure':env.exposed.has(r.id)?'Flooded':'Open'} · {r.minutes} min nominal</small></div><button className={r.closed?'secondary':'danger'} onClick={()=>run(`${r.closed?'Reopened':'Closed'} ${r.id}`,{type:'road',id:r.id,closed:!r.closed})}>{r.closed?'Reopen':'Close road'}<span className="sr-only"> {r.id}</span></button></article>)}
+  </section></div></div>
 }

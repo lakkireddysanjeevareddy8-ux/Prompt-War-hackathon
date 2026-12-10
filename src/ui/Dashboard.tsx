@@ -12,14 +12,17 @@ const SupplyPlot=lazy(()=>import('./SupplyPlot'))
 export function Metrics({state}:{state:State}) {
   const operational=state.vehicles.filter(v=>!v.broken).length
   const delivered=state.missions.filter(m=>m.status==='delivered')
-  const units=state.requests.filter(r=>delivered.some(m=>m.request===r.id)).reduce((sum,r)=>sum+r.units,0)
+  const deliveredRequests=new Set(delivered.map(m=>m.request))
+  const units=state.requests.reduce((sum,r)=>sum+(deliveredRequests.has(r.id)?r.units:0),0)
+  const active=state.missions.filter(m=>m.status==='active').length
+  const {excluded,exposed}=environment(state)
   const metrics=[
-    {label:'Open missions',value:state.missions.filter(open).length,detail:'Dispatch pipeline',icon:Route,color:'teal'},
-    {label:'Operational fleet',value:`${operational} / ${state.vehicles.length}`,detail:'Response vehicles',icon:Truck,color:'blue'},
-    {label:'Restricted roads',value:environment(state).excluded.size,detail:'Weather and operator alerts',icon:CircleAlert,color:'amber'},
+    {label:'Open missions',value:state.missions.filter(open).length,detail:`${active} en route`,icon:Route,color:'teal'},
+    {label:'Operational fleet',value:`${operational} / ${state.vehicles.length}`,detail:`${state.vehicles.length-operational} out of service`,icon:Truck,color:'blue'},
+    {label:'Restricted roads',value:excluded.size,detail:`${exposed.size} weather exclusions`,icon:CircleAlert,color:'amber'},
     {label:'Units delivered',value:units,detail:`${delivered.length} verified deliveries`,icon:Box,color:'teal'},
   ]
-  return <div className="metrics">{metrics.map(m=><article key={m.label} className="panel metric"><div><span>{m.label}</span><strong>{m.value}</strong><small>{m.detail}</small></div><span className={`metric-icon ${m.color}`}><m.icon size={18}/></span></article>)}</div>
+  return <dl className="metrics" aria-label="Operational metrics">{metrics.map(m=><div key={m.label} className="panel metric"><dt><span className={`metric-icon ${m.color}`}><m.icon size={16}/></span>{m.label}</dt><dd><strong>{m.value}</strong><small>{m.detail}</small></dd></div>)}</dl>
 }
 function SupplyChart({state}:{state:State}) {
   const data=supplies.map(supply=>{
@@ -33,7 +36,7 @@ function SupplyChart({state}:{state:State}) {
   </section>
 }
 export function Dashboard({state,send,onIntelligence,onSimulation,weather}:{state:State;send:Send;onIntelligence:()=>void;onSimulation:()=>void;weather:ReturnType<typeof useWeather>}) {
-  return <div className="stack">
+  return <div className="stack command-centre">
     <Metrics state={state}/>
     <div className="command-grid"><MapPanel state={state}/><aside className="stack command-aside">
       <section className="panel incident"><header className="panel-head"><div><h2><CloudRain size={17}/> Flood bulletin</h2><p>Simulated incident · Andhra Pradesh</p></div><span className="pill amber">TRAINING</span></header>
@@ -44,6 +47,6 @@ export function Dashboard({state,send,onIntelligence,onSimulation,weather}:{stat
         <Feed state={state} limit={4}/><button className="text-btn" onClick={onIntelligence}>View decision log <ArrowUpRight size={14}/></button>
       </section>
     </aside></div>
-    <div className="command-grid"><MissionList state={state} send={send} compact/><div className="stack"><SupplyChart state={state}/><LiveWeather monitor={weather} state={state} send={send}/></div></div>
+    <div className="command-grid command-secondary"><MissionList state={state} send={send} compact/><div className="stack"><SupplyChart state={state}/><LiveWeather monitor={weather} state={state} send={send}/></div></div>
   </div>
 }
