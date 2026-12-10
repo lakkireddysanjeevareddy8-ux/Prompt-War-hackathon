@@ -1,0 +1,9 @@
+.gcloudignore
+.git
+.gitignore
+node_modules
+dist
+.resq-npm-cache
+Microsoft
+.env
+.env.*

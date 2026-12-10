@@ -1,0 +1,73 @@
+import { useState } from 'react'
+import { CloudRain, FlaskConical, Package, Plus, Truck } from 'lucide-react'
+import { supplies, open, type State, type Supply, type Urgency } from '../model'
+import { reserved } from '../agents/inventory'
+import { demand, score } from '../agents/demand'
+import { environment } from '../orchestrator'
+import { siteName, status, type Send } from './Missions'
+
+export function Fleet({state,send}:{state:State;send:Send}) {
+  return <section className="panel"><header className="panel-head"><div><h2><Truck size={17}/> Response fleet</h2><p>Vehicle positions update at each simulation step.</p></div></header>
+    {state.vehicles.map(v=>{
+      const m=state.missions.find(m=>open(m)&&m.vehicle===v.id)
+      return <article className="data-row" key={v.id}><div><strong>{v.name}</strong><small>{v.id} · {siteName(state,v.site)} · {v.capacity} units</small></div><span className={`pill ${v.broken?'red':m?'amber':'teal'}`}>{v.broken?'Out of service':m?m.id:'Available'}</span>
+        <button className="secondary" onClick={()=>send({type:'vehicle',id:v.id,broken:!v.broken})}>{v.broken?'Restore vehicle':'Simulate breakdown'}</button></article>
+    })}
+  </section>
+}
+export function Inventory({state,send}:{state:State;send:Send}) {
+  return <div className="split">{state.warehouses.map(w=><section className="panel" key={w.site}><header className="panel-head"><div><h2><Package size={17}/> {siteName(state,w.site)}</h2><p>On-hand counts and mission reservations</p></div></header>
+    {supplies.map(supply=><StockRow key={supply} site={w.site} supply={supply} state={state} send={send}/>)}</section>)}</div>
+}
+function StockRow({site,supply,state,send}:{site:string;supply:Supply;state:State;send:Send}) {
+  const stock=state.warehouses.find(w=>w.site===site)!.stock[supply]
+  const held=reserved(state,site,supply)
+  const [draft,setDraft]=useState('')
+  return <form className="data-row" onSubmit={e=>{
+    e.preventDefault()
+    if(send({type:'stock',site,supply,units:Number(draft)}))setDraft('')
+  }}><div><strong>{supply}</strong><small>{stock} on hand · {held} reserved · {stock-held} available</small></div><label><span className="sr-only">New {supply} count</span><input required type="number" min={0} max={100000} step={1} placeholder={String(stock)} value={draft} onChange={e=>setDraft(e.target.value)}/></label><button className="secondary">Update count</button></form>
+}
+const urgency = {1:'Standard',2:'High',3:'Critical'}
+export function Requests({state,send}:{state:State;send:Send}) {
+  return <div className="request-layout"><section className="panel"><header className="panel-head"><div><h2>Relief queue</h2><p>Ranked by urgency and affected population</p></div></header>
+    {demand(state.requests).map(r=>{
+      const m=state.missions.find(m=>m.request===r.id&&m.status!=='released')
+      return <article className="data-row" key={r.id}><div><strong>{siteName(state,r.site)}</strong><small>{r.id} · {r.units} {r.supply.toLowerCase()} · {r.people} people · score {score(r)}</small><small className={r.reason?'amber':''}>{m?status[m.status]:r.reason??'Queued'}</small></div>
+      <label><span className="sr-only">Urgency for {r.id}</span><select disabled={Boolean(m&&m.status!=='approval')} value={r.urgency} onChange={e=>send({type:'priority',id:r.id,urgency:Number(e.target.value) as Urgency})}>{Object.entries(urgency).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></article>
+    })}
+  </section><section className="panel"><header className="panel-head"><h2><Plus size={17}/> New relief request</h2></header>
+    <form className="stack-form" onSubmit={e=>{
+      e.preventDefault()
+      const form=e.currentTarget
+      const data=new FormData(form)
+      if(send({type:'request',value:{site:String(data.get('site')),supply:String(data.get('supply')) as Supply,units:Number(data.get('units')),people:Number(data.get('people')),urgency:Number(data.get('urgency')) as Urgency}})) form.reset()
+    }}>
+      <label>Destination<select name="site">{state.sites.filter(s=>s.kind==='camp'||s.kind==='hospital').map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <label>Supply<select name="supply">{supplies.map(s=><option key={s}>{s}</option>)}</select></label>
+      <label>Units<input required name="units" type="number" min={1} max={100000}/></label>
+      <label>Affected people<input required name="people" type="number" min={1} max={100000}/></label>
+      <label>Urgency<select name="urgency">{Object.entries(urgency).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+      <button className="primary">Submit request</button>
+    </form>
+  </section></div>
+}
+export function Simulation({state,send,reset}:{state:State;send:Send;reset:()=>void}) {
+  const [rain,setRain]=useState('')
+  const [confirmReset,setConfirmReset]=useState(false)
+  const env=environment(state)
+  return <div className="split"><section className="panel"><header className="panel-head"><div><h2><FlaskConical size={17}/> Scenario controls</h2><p>Each event goes through the swarm orchestrator.</p></div></header>
+    <div className="stack-form">
+      <div className="weather"><CloudRain size={27}/><div><strong>{state.rain} mm</strong><small>Simulated rainfall · {env.exposed.size} flooded links</small></div></div>
+      <form className="inline-form" onSubmit={e=>{e.preventDefault();if(send({type:'rain',value:Number(rain)}))setRain('')}}><label>Rainfall in mm<input required type="number" min={0} max={300} value={rain} placeholder={String(state.rain)} onChange={e=>setRain(e.target.value)}/></label><button className="primary">Apply rainfall</button></form>
+      <button className="secondary" onClick={()=>send({type:'rain',value:85})}>Budameru flood · 85 mm</button>
+      <button className="secondary" onClick={()=>send({type:'rain',value:120})}>Severe rainfall · 120 mm</button>
+      <button className="secondary" onClick={()=>send({type:'stock',site:'west',supply:'Water',units:0})}>Exhaust Gollapudi water stock</button>
+      <button className="secondary" onClick={()=>send({type:'vehicle',id:'V01',broken:!state.vehicles.find(v=>v.id==='V01')?.broken})}>Toggle Falcon 01 breakdown</button>
+      <button className="danger" onClick={()=>setConfirmReset(true)}>Reset scenario</button>
+      {confirmReset&&<div className="reset-box" role="group" aria-label="Confirm simulation reset"><p>This clears local missions, requests and audit history.</p><div className="row-actions"><button className="danger" onClick={()=>{reset();setConfirmReset(false)}}>Confirm reset</button><button className="secondary" onClick={()=>setConfirmReset(false)}>Cancel</button></div></div>}
+    </div>
+  </section><section className="panel"><header className="panel-head"><div><h2>Road restrictions</h2><p>Manual closures and weather exclusions</p></div></header>
+    {state.roads.map(r=><article className="data-row" key={r.id}><div><strong>{r.id}</strong><small>{r.closed?'Operator closure':env.exposed.has(r.id)?'Flooded':'Open'} · {r.minutes} min nominal</small></div><button className={r.closed?'secondary':'danger'} onClick={()=>send({type:'road',id:r.id,closed:!r.closed})}>{r.closed?'Reopen':'Close road'}<span className="sr-only"> {r.id}</span></button></article>)}
+  </section></div>
+}
