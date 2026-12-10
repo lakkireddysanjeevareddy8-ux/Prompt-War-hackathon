@@ -6,11 +6,12 @@
     "scripts": {
         "dev": "vite",
         "build": "tsc --noEmit && vite build",
+        "build:vercel": "npm run build && node scripts/build-vercel.mjs",
         "check": "tsc --noEmit",
         "test": "vitest run",
         "preview": "vite preview",
         "start": "node --env-file-if-exists=.env server/index.ts",
-        "lint": "eslint src server shared api"
+        "lint": "eslint src server shared"
     },
     "dependencies": {
         "@tailwindcss/vite": "^4.1.0",
@@ -29,6 +30,7 @@
         "@types/node": "^24.19.4",
         "@types/react": "^19.0.0",
         "@types/react-dom": "^19.0.0",
+        "esbuild": "0.28.2",
         "eslint": "^9.39.5",
         "typescript": "^5.8.0",
         "typescript-eslint": "^8.75.0",

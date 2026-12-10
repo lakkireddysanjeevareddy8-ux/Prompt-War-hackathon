@@ -17,10 +17,10 @@ beforeAll(async()=>{
   vi.stubEnv('GEMINI_API_KEY','')
   vi.stubGlobal('fetch',upstream)
   const routes={
-    '/api/healthz':(await import('../api/healthz.ts')).default,
-    '/api/weather':(await import('../api/weather.ts')).default,
-    '/api/briefing':(await import('../api/briefing.ts')).default,
-    '/api/intake':(await import('../api/intake.ts')).default,
+    '/api/healthz':(await import('./vercel-entry/healthz.ts')).default,
+    '/api/weather':(await import('./vercel-entry/weather.ts')).default,
+    '/api/briefing':(await import('./vercel-entry/briefing.ts')).default,
+    '/api/intake':(await import('./vercel-entry/intake.ts')).default,
   }
   server=createServer((req,res)=>{
     const path=new URL(req.url??'/', 'http://localhost').pathname as keyof typeof routes

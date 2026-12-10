@@ -3,6 +3,7 @@
 .gitignore
 node_modules
 dist
+.vercel
 .resq-npm-cache
 Microsoft
 .env

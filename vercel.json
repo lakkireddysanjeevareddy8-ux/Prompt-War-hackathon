@@ -1,17 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "functions": {
-    "api/*.ts": {
-      "maxDuration": 20
-    }
-  },
-  "rewrites": [
-    {
-      "source": "/healthz",
-      "destination": "/api/healthz"
-    }
-  ]
+  "buildCommand": "npm run build:vercel"
 }

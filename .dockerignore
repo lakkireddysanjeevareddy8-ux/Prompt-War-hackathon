@@ -1,5 +1,6 @@
 node_modules
 dist
+.vercel
 .resq-npm-cache
 .git
 .env

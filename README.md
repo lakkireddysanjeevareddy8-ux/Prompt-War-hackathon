@@ -93,7 +93,7 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 
 ## Vercel and Supabase
 
-Use the repository root, the **Vite** preset, **Node.js 24**, `npm ci` to install, `npm run build` to build, and `dist` as the frontend output. Vercel discovers the four Node Functions in `api/`. They share the Cloud Run request handler and provider adapters. The application navigates inside a single page. The only rewrite maps `/healthz` to `/api/healthz`. [Vercel Vite documentation](https://vercel.com/docs/frameworks/frontend/vite) · [Node.js Functions](https://vercel.com/docs/functions/runtimes/node-js)
+Use the repository root and **Node.js 24**. The repository's `vercel.json` runs `npm run build:vercel`. Leave the Output Directory override off so Vercel reads `.vercel/output`. The build bundles each source entry in `server/vercel-entry/` into a self-contained CommonJS Node Function, copies the Vite build into the static output, and maps `/healthz` to `/api/healthz`. The same request handler and provider adapters remain available through the Cloud Run server. [Vercel Build Output API](https://vercel.com/docs/build-output-api) · [Node.js function artifacts](https://vercel.com/docs/build-output-api/primitives)
 
 Set these in **Project Settings → Environment Variables**, scoped to **Production**. Set them separately for Preview if you want live Gemini there.
 
@@ -123,7 +123,7 @@ Run from the repository root only after approving the Phase 2 push. The current 
 ```powershell
 git status --short --branch
 git check-ignore -- .env
-git add -- README.md docs server shared src api vercel.json package.json package-lock.json tsconfig.json eslint.config.js
+git add -- README.md docs server shared src scripts vercel.json package.json package-lock.json tsconfig.json eslint.config.js
 git diff --cached --check
 git diff --cached --stat
 git commit -m "Prepare RESQ SWARM Phase 2 competition submission"
