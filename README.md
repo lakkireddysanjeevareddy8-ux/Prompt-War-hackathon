@@ -6,9 +6,11 @@
 
 **Target user persona:** A district emergency operations logistics coordinator responsible for prioritizing relief requests, allocating limited stock and vehicles, approving dispatches and recording delivery outcomes during a flood response.
 
-**Approach:** RESQ SWARM is a browser-based simulator for a fictional flood around Vijayawada, Andhra Pradesh. Seven specialized agents support a deterministic, auditable dispatch engine. Gemini structures incident reports and writes advisory briefings. The coordinator reviews model output before entering demand, and the dispatch engine enforces stock, capacity, road and approval constraints.
+**Approach:** RESQ SWARM is a browser-based simulator for a fictional flood around Vijayawada, Andhra Pradesh. Seven specialized agents support a deterministic, auditable dispatch engine. Gemini structures incident reports, interprets Copilot questions and writes advisory briefings. The coordinator reviews supply and hazard drafts. The dispatch engine enforces stock, capacity, routing and approval constraints.
 
 [Open the deployed demo](https://resq-warrior.vercel.app/)
+
+Verified production recovery point: commit `38df3284bb90583fc3870016f5998a28f040bedf`. The upgrade verification table records pre-deployment checks and identifies evidence from the earlier release.
 
 ## Run locally
 
@@ -32,20 +34,22 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 1. Open **Command Centre** to inspect the road network, active assignments, supply availability and agent activity.
 2. Open **Simulation Lab** and apply the **Budameru flood** preset. The rainfall threshold closes the crossing, and Routing records the alternative path and estimated time. Reopen it by lowering rainfall.
 3. Use **Fleet Management** to take a vehicle out of service or **Warehouses** to reconcile stock. Read the resulting assignment, hold or intervention reason in **Swarm Intelligence** and **Relief Requests**.
-4. In **Relief Requests**, use **Emergency request intake** to extract an incident report with Gemini or enter it manually. Review the location, population, urgency, reported risks and all supply lines, then confirm. The selected simulation destination and included lines reach the orchestrator in one atomic batch. Unsupported supplies require an explicit category or exclusion.
-5. In **Mission Control**, advance the simulation one road segment at a time. A mission reaching its destination can be confirmed with a receipt reference. Audit records the receipt and delivered metrics update.
+4. In **Relief Requests**, use **Emergency request intake** to extract an incident report with Gemini or enter it manually. Confirm reviewed supply lines as one atomic batch. A reported transport hazard has a separate review. Check the suggested simulation roads, choose a segment and confirm the simulated closure, or dismiss the report. Both outcomes are audited. The intake never establishes real road status.
+5. In **Mission Control**, review **Contingency options** for shortages, blocked corridors and vehicle recovery. Advance the simulation one road segment at a time. A mission reaching its destination can be confirmed with a receipt reference. Audit records the receipt and delivered metrics update.
 6. Turn on **Require dispatch approval** before submitting new demand. New assignments wait for approval. **Emergency stop** pauses new assignments and vehicle movement. Mission Control can return a pre-pickup assignment to the queue.
-7. Use **Intelligence & Audit** to generate an incident briefing, select a mission, step through its historical route snapshots against the current network, and export the audit log. To repeat an evaluation, reset the scenario in **Simulation Lab**.
+7. Use **Intelligence & Audit** for the Copilot, aggregate briefing, mission replay and audit export. Ask about the queue, a mission ID or vehicle, supplies, a forecast, or what would happen if a named road closed. Closure previews leave the simulation unchanged. Reset the scenario in **Simulation Lab** to repeat the demo.
 
 ## Architecture and algorithms
 
 - `src/model.ts` holds strict domain types and the discriminated operator event union. `src/orchestrator.ts` stages each event on a cloned snapshot and commits once through the Zustand adapter.
 - `src/agents/` holds the seven independent planning and verification modules. Agent decisions pass through typed results and shared domain state. Structured audit entries record their actual outputs.
-- Demand orders requests by urgency tier and an affected-population modifier. Inventory subtracts outstanding reservations from on-hand stock. Fleet filters by capacity, availability and assignment uniqueness. Dispatch selects the lowest estimated total travel time over feasible vehicle and warehouse pairs.
+- Demand ranks by urgency and affected population. Inventory subtracts outstanding reservations. Fleet excludes broken, busy and undersized vehicles. Dispatch explores feasible vehicle–hub pairs with shared stock and unique vehicles. It retains ranked request coverage first, then breaks ties by total ETA, summed scenario completion estimates and capacity. Existing open reservations remain committed under the existing release and recovery rules.
+- The search looks ahead at the first 12 requests and visits at most 4,096 states, then assigns the remaining queue greedily. The fallback starts from a feasible greedy plan, so the searched portion never loses ranked coverage or worsens its tie-break objectives. The planner can choose a slower route for one request to preserve another assignment. The search does not guarantee a global optimum. Completion estimates assume independent per-segment factors of 99.5% on ordinary roads, 96% on flood-prone links, and an additional 99% multiplier per segment when the applied regional weather factor exceeds 1. Estimates are scenario heuristics without field calibration.
 - Routing uses Dijkstra's algorithm over an undirected weighted graph. The planner builds adjacency lists once per replan and reuses each origin's shortest-path tree for all candidate destinations. Weather identifies threshold-exposed roads and applies a travel-time factor. Safety excludes operator-closed and flooded roads from choices. The algorithm evaluates both the deadhead leg to the pickup hub and the delivery leg.
 - An uncollected assignment can be released and recalculated. Loaded inventory is debited once. If a vehicle breaks down while loaded, cargo transfers only when an eligible replacement is already at its location. Otherwise the mission holds until recovery or repair. An arrived vehicle retains its cargo and assignment until receipt confirmation.
 - The local storage adapter uses versioned snapshots and validates the stored topology, references, assignments and audit before restoring. It retains the latest 400 events and preserves their sequence numbers. Older snapshots retain their original request and mission data. Replay covers the retained events. Sessions continue in memory if persistence fails.
 - Mission explanations use the actual allocation score, available stock, vehicle capacity, route ETA and rejected candidates recorded at planning time. Mission Control also shows the current route, restrictions context and operator action.
+- Copilot sends only the operator question to Gemini. Gemini selects a validated topic and explanation focus. The browser builds the answer from deterministic priorities, reservations, routes, audit events, forecasts and available weather, using the same local calculations with or without Gemini. It does not pass state-changing commands or provider-authored operational facts to the simulation.
 - **Warehouses** estimates depletion using unreserved stock, uncovered demand and average pickups per simulation step. Recommendations target a three-step buffer and are advisory. **Fleet Management** supports one-shot browser GPS with explicit permission on localhost or HTTPS. Coordinates remain in browser storage and are separate from simulated positions. Reports become stale after 15 minutes.
 - The offline network, routes and hazard overlays are rendered with Leaflet. Online OpenStreetMap tiles are optional. **Inspect site → View area in Google Maps** hands off the selected coordinates to the official [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) interface. It requires no key or billing account. The handoff opens location context and sends no mission or receipt data.
 - The dependency-free Node production server keeps provider integrations server side. It validates briefing inputs, applies bounded timeouts and concurrency, caches readings and successful briefings, and serves the built SPA with security headers.
@@ -77,20 +81,19 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 - **Google Maps** opens the inspected site's coordinates for regional context. **Google Cloud Run** can host the container and APIs together.
 - **Open-Meteo** supplies a current regional model reading with temperature, precipitation and wind. The dashboard refreshes every five minutes. The server labels a cached result on outage and shows Unavailable if no recent reading exists. Optional **Assist planning with live regional weather** applies conservative ETA padding based on regional precipitation, wind and weather code. Readings older than 30 minutes are not used. A model reading cannot mark a road open or closed. Scenario thresholds and operator road reports determine restrictions. [Open-Meteo API documentation](https://open-meteo.com/en/docs)
 
-## Verified submission results
+## Upgrade verification before deployment
 
 | Verification | Result |
 |---|---|
 | `npm run lint` and `npm run check` | Passed |
-| `npm test` | 53 passed, 0 failed across eight files, including all 39 pre-audit tests. |
-| `npm run test:coverage` | V8 measured 93.28% lines, 84.45% branches, 89.02% statements and 92.69% functions in the engine, service adapters, shared schemas and server. UI components are excluded and checked separately in Chromium. |
-| `npm run build` | Passed. Vite emitted non-blocking warnings about Framer Motion's `use client` directives. |
-| Desktop/mobile smoke and axe | Passed with test-provider Gemini and GPS data. Zero automated violations across the nine views tested. |
-| Credential-free production API | `/healthz` returned 200. In an offline fixture, weather reported unavailable, briefing used the deterministic fallback and intake opened manual review. Zero Gemini calls were attempted. |
-| Static-host browser smoke | Passed with API endpoints returning 404. Manual intake, simulated movement and local briefing remained usable. |
-| Live providers | The published demo returned live Open-Meteo weather and `source: gemini` for briefing and intake. The production draft passed validation, and the swarm created and allocated two requests after operator approval. Production currently reports an invalid configured model and selects the working default. |
-| Git and credentials | One local and one remote branch, both named `main`. Submission source is under 0.4 MB. A credential scan found no matches in submission files or branch-reachable history. The first rejected push contained a credential in an amended commit that remains in the local reflog only. Rotate it if it is still active. |
-| Hosting | The Node production server and health endpoint passed locally, including a custom `PORT`. Docker and Cloud Run configuration were reviewed. Container execution and hosted deployment remain unverified. |
+| `npm test` and `npm run test:coverage` | 81 passed, 0 failed across ten files, up from 53. V8 measured 95.16% lines, 85.75% branches, 91.87% statements and 95.07% functions, up from 93.28%, 84.45%, 89.02% and 92.69% respectively. Scope covers engine, service adapters, shared schemas and server. Browser checks cover UI components. |
+| Deterministic allocation comparison | Vehicle conflict fixture improved from one dispatch under the previous fastest-pair policy to two. The fleet kept the only 300-unit-capable truck for the water order. The stock conflict fixture routed an 80-unit order to another hub and reserved the only feasible 150-unit stock for the second order. |
+| `npm run build:vercel` | Passed the production frontend build and packaged five standalone backend functions. Vite emitted non-blocking Motion notices about `use client`. |
+| Desktop/mobile smoke and axe | Zero automated violations across all nine views and the rendered Copilot and hazard-review states in Chromium. Keyboard-driven review confirmed a closure, rerouted the affected mission and restored focus. Dismissal and Copilot previews left the road state unchanged. |
+| Dependency review | Full and runtime-only npm audits reported zero known vulnerabilities. |
+| Live providers | A local live check returned HTTP 200 for Gemini hazard extraction and Copilot interpretation. The configured alias was `gemini-flash-lite-latest`, and Google reported `gemini-3.5-flash-lite`. Open-Meteo returned a live reading. The deployed baseline previously passed live weather, briefing and supply intake checks. |
+| Git and credentials | One local and one remote branch, both named `main`. Candidate source is below 10 MB. A credential scan found no matches in submission files or branch-reachable history. The first rejected push remains in the local reflog only. |
+| Hosting | Vercel function artifacts and the Node server were checked locally. Docker and Cloud Run execution remain unverified. |
 
 - [Problem-statement traceability matrix and seven-parameter checklist](docs/TRACEABILITY.md)
 - [Four-minute evaluator demonstration](docs/EVALUATOR-DEMO.md)
@@ -118,9 +121,11 @@ Set these in **Project Settings → Environment Variables**, scoped to **Product
 | `GEMINI_API_KEY` | Optional server-only Gemini credential. Leave it unset for manual intake review and deterministic briefings. |
 | `GEMINI_MODEL` | Optional server-only model ID, default `gemini-flash-lite-latest`. Use an accessible model that supports structured JSON output for intake. |
 
-Health checks and Open-Meteo need no environment variables. Same-origin weather requests, command-line checks and top-level browser links are supported. The weather endpoint keeps its shared cache and upstream cooldown. Cross-origin browser embeds and fetches stay restricted, as do cross-origin Gemini and intake requests. The server does not use `Origin`, `Referer` or forwarded host/protocol headers as proof of same origin. Keep `GEMINI_API_KEY` free of any `VITE_` prefix. Vercel supplies the runtime, so leave `PORT` unset. The provider cooldown and weather cache are in memory per warm function instance. Project-level provider quotas apply across instances.
+Health checks and Open-Meteo need no environment variables. Same-origin weather requests, command-line checks and top-level browser links are supported. Cross-origin browser weather embeds and fetches stay restricted. AI endpoints check Fetch Metadata and compare any supplied Origin or Referer host to the request Host. They ignore forwarding headers. JSON POST bodies have an 8 KiB cap and a 3.5-second read deadline. A separate 30-request-per-minute budget per AI route runs within each warm handler instance, alongside upstream timeouts and cooldowns. These checks still allow direct clients and do not authenticate callers. Keep `GEMINI_API_KEY` free of any `VITE_` prefix. Vercel supplies the runtime, so leave `PORT` unset.
 
-Vercel briefing and intake responses report the selected model ID in `X-Resq-Gemini-Model` and its configuration source in `X-Resq-Gemini-Model-Source`. These headers show the requested model. An invalid runtime model value is never displayed. The server selects the default and labels the selection `invalid-runtime-env`. Response `source: gemini` confirms successful generation. Production environment changes require a new deployment.
+Vercel Hobby supports one project-level WAF rate limit rule. After authorization, a single IP-based rule matching the three AI paths can provide enforcement across instances. The upgrade installs no WAF rule. Set project-level Gemini quotas independently. [Vercel WAF rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)
+
+Vercel briefing, intake and Copilot responses report the requested model ID in `X-Resq-Gemini-Model` and its configuration source in `X-Resq-Gemini-Model-Source`. An invalid runtime model value selects the default and is labeled `invalid-runtime-env`. Response `source: gemini` confirms a successful provider result. Production environment changes require a new deployment.
 
 After an authorized deployment, verify the JSON endpoints in PowerShell:
 
@@ -131,13 +136,14 @@ Invoke-RestMethod "$base/api/weather"
 Invoke-RestMethod "$base/api/briefing"  # Vercel readiness and required query fields
 Invoke-RestMethod "$base/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0"
 Invoke-RestMethod "$base/api/intake" -Method Post -ContentType 'application/json' -Body (@{report='Deliver 20 water bottles to Ajit Singh Nagar Camp today.'} | ConvertTo-Json -Compress)
+Invoke-RestMethod "$base/api/copilot" -Method Post -ContentType 'application/json' -Body (@{question='Which supplies are likely to run out?'} | ConvertTo-Json -Compress)
 ```
 
 Supabase is outside the frozen submission. There are no Supabase dependencies, database migrations, authentication flows or environment variables to configure. Scenario state is browser-local and can differ across browsers or origins.
 
 ## GitHub submission commands
 
-Run from the repository root only after approving the Phase 2 push. The current remote is `origin` and the existing branch is `main`.
+Run from the repository root after release approval. The current remote is `origin` and the existing branch is `main`.
 
 ```powershell
 git status --short --branch
@@ -145,7 +151,7 @@ git check-ignore -- .env
 git add -- README.md docs server shared src scripts vercel.json package.json package-lock.json tsconfig.json eslint.config.js vitest.config.ts
 git diff --cached --check
 git diff --cached --stat
-git commit -m "Prepare RESQ SWARM Phase 2 competition submission"
+git commit -m "Prepare RESQ SWARM competition release"
 git push -u origin main
 git ls-remote origin refs/heads/main
 ```

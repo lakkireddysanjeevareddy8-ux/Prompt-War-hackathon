@@ -36,7 +36,9 @@ function valid(s: State) {
   const route = (m:State['missions'][number]) => m.route.nodes.length===m.route.roads.length+1 &&
     m.route.nodes.every(at) && integer(m.route.minutes) &&
     (m.decision===undefined||[m.decision.priority,m.decision.available,m.decision.capacity,m.decision.eta,m.decision.excluded].every(integer)&&
-      typeof m.decision.weather==='string'&&Array.isArray(m.decision.alternatives)&&m.decision.alternatives.every(a=>typeof a==='string')) &&
+      typeof m.decision.weather==='string'&&Array.isArray(m.decision.alternatives)&&m.decision.alternatives.every(a=>typeof a==='string')&&
+      (m.decision.allocation===undefined||typeof m.decision.allocation==='string')&&
+      (m.decision.completion===undefined||(integer(m.decision.completion)&&m.decision.completion<=100))) &&
     m.route.roads.every((id,i)=>s.roads.some(r=>r.id===id &&
       ((r.a===m.route.nodes[i]&&r.b===m.route.nodes[i+1])||(r.b===m.route.nodes[i]&&r.a===m.route.nodes[i+1]))))
   const roads=new Map(s.roads.map(road=>[road.id,road]))

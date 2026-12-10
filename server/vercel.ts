@@ -5,7 +5,7 @@ import { resolveGeminiModel } from './integrations.ts'
 export function vercelHandler(path:ApiPath) {
   const {model,source}=resolveGeminiModel(process.env.GEMINI_MODEL)
   const handle=createRequestHandler({geminiKey:process.env.GEMINI_API_KEY,model})
-  const reportModel=path==='/api/briefing'||path==='/api/intake'
+  const reportModel=path==='/api/briefing'||path==='/api/intake'||path==='/api/copilot'
   return (request:IncomingMessage,response:ServerResponse) => {
     if (reportModel) {
       response.setHeader('X-Resq-Gemini-Model',model)

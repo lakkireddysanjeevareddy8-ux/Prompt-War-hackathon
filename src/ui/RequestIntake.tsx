@@ -4,6 +4,7 @@ import { supplies, type ReliefInput, type State, type Supply, type Urgency } fro
 import type { IntakeDraft, IntakeFailure, IntakeResult } from '../../shared/intake'
 import { validateIntake } from '../../shared/intake'
 import type { Send } from './Missions'
+import { HazardReview } from './HazardReview'
 
 const reasons:Record<IntakeFailure,string> = {
   unconfigured:'Gemini is disabled on this server.',
@@ -35,6 +36,7 @@ export function RequestIntake({state,send}:{state:State;send:Send}) {
   const [busy,setBusy]=useState(false)
   const [review,setReview]=useState<Review>()
   const [status,setStatus]=useState('')
+  const [reviewedHazards,setReviewedHazards]=useState<number[]>([])
   const nextId=useRef(0)
   const heading=useRef<HTMLHeadingElement>(null)
   const reportField=useRef<HTMLTextAreaElement>(null)
@@ -42,6 +44,7 @@ export function RequestIntake({state,send}:{state:State;send:Send}) {
   const sites=state.sites.filter(site=>site.kind==='hospital'||site.kind==='camp')
   const newLine=():Line=>({id:++nextId.current,description:'',supply:'',units:'',include:true})
   function openReview(draft?: IntakeDraft,notice='Manual review') {
+    setReviewedHazards([])
     const exact=sites.find(site=>site.name.toLowerCase()===draft?.location?.trim().toLowerCase())
     const lines=draft?.supplies.map(item=>({
       id:++nextId.current,description:item.description,supply:item.kind==='Other'?'':item.kind,
@@ -95,6 +98,14 @@ export function RequestIntake({state,send}:{state:State;send:Send}) {
       {review.draft&&<dl className="intake-facts"><dt>Reported location</dt><dd>{review.draft.location??'Missing or ambiguous'}</dd>
         <dt>Reported risks</dt><dd>{review.draft.risks.join(', ')||'None extracted'}</dd>
         <dt>Missing information</dt><dd>{review.draft.missing.join(', ')||'None flagged'}</dd></dl>}
+      {review.draft?.hazards?.map((hazard,index)=>reviewedHazards.includes(index)?null:
+        <HazardReview key={index} hazard={hazard} state={state} send={send} onDecision={message=>{
+          setReviewedHazards(current=>[...current,index])
+          setStatus(message)
+          requestAnimationFrame(()=>confirmation.current?.focus())
+        }}/>)}
+      {review.draft?.hazards?.length&&!review.draft.supplies.length?
+        <p className="empty">This report contains no extracted supply lines. You can complete hazard review on its own.</p>:null}
       <div className="intake-fields">
         <label>Simulation destination<select required value={review.site} onChange={e=>setReview({...review,site:e.target.value})}><option value="">Select a verified simulation site</option>{sites.map(site=><option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
         <label>Affected population<input required type="number" min={1} max={100000} value={review.people} onChange={e=>setReview({...review,people:e.target.value})}/></label>

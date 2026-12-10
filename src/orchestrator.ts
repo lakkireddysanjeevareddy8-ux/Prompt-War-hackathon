@@ -7,6 +7,8 @@ import { safety } from './agents/safety'
 import { verification } from './agents/verification'
 import { weather } from './agents/weather'
 import { freshObservation, regionalRisk, validPosition } from './agents/fieldWeather'
+import { allocate, allocationCandidates } from './agents/allocation'
+import { validateHazard } from '../shared/intake'
 
 export function environment(s: State) {
   const forecast = weather(s.rain,s.roads)
@@ -104,7 +106,9 @@ function replan(s: State,reason: string) {
   if (s.stopped) return
   if (reason==='priority'||reason==='request'||reason==='request-batch') reconsiderApprovals(s,route)
   const served = new Set(s.missions.filter(m=>m.status!=='released').map(m=>m.request))
-  for (const r of demand(s.requests).filter(r=>!served.has(r.id))) {
+  const {candidates,stock:available}=allocationCandidates(s,demand(s.requests).filter(r=>!served.has(r.id)),route,regional.factor)
+  const selections=allocate(candidates,available)
+  for (const [index,{request:r,options}] of candidates.entries()) {
     const sources = inventory(s,r.supply,r.units)
     const vehicles = fleet(s,r.units)
     const alternatives: string[] = []
@@ -115,20 +119,16 @@ function replan(s: State,reason: string) {
     for (const v of s.vehicles) {
       if (!vehicles.includes(v)) alternatives.push(`${v.name}: ${v.broken?'out of service':busy.has(v.id)?'already assigned':`capacity ${v.capacity} below ${r.units}`}.`)
     }
-    const options = sources.flatMap(w=>{
-      const delivery = route(w.site,r.site)
-      if (!delivery) {
+    for (const w of sources) {
+      if (!route(w.site,r.site)) {
         alternatives.push(`${label(s,w.site)}: no eligible delivery corridor.`)
-        return []
+        continue
       }
-      return vehicles.flatMap(v=>{
-        const pickup = route(v.site,w.site)
-        if (pickup) return [{w,v,path:join(pickup,delivery)}]
+      for (const v of vehicles) if (!route(v.site,w.site)) {
         alternatives.push(`${v.name} → ${label(s,w.site)}: no eligible pickup corridor.`)
-        return []
-      })
-    }).sort((a,b)=>a.path.minutes-b.path.minutes || a.v.capacity-b.v.capacity)
-    const choice = options[0]
+      }
+    }
+    const choice = selections[index]
     if (!choice) {
       const failure = !sources.length ? 'Insufficient unreserved stock. Replenish a hub or submit a smaller request.' :
         !vehicles.length ? 'No available vehicle with sufficient capacity. Free or add a vehicle.' :
@@ -138,12 +138,16 @@ function replan(s: State,reason: string) {
       continue
     }
     const {w,v,path} = choice
-    for (const other of options.slice(1)) {
-      const reason=other.path.minutes>path.minutes?'longer travel time':other.v.capacity>v.capacity?'larger vehicle at equal ETA':'stable tie order'
+    const feasible=options.filter(other=>sources.includes(other.w)&&vehicles.includes(other.v))
+    for (const other of feasible.filter(other=>other!==choice)) {
+      const reason=selections.some(selection=>selection!==choice&&selection?.v.id===other.v.id)?
+        'vehicle retained for another request':'ranked below the selected fleet-wide plan'
       alternatives.push(`${other.v.name} via ${label(s,other.w.site)}: ${other.path.minutes} min, ${reason}.`)
     }
     const decision={priority:score(r),available:w.stock[r.supply]-reserved(s,w.site,r.supply),capacity:v.capacity,
-      eta:path.minutes,excluded:excluded.size,weather:`${s.rain} mm simulated rainfall. ${regional.level}. ${regional.advice}`,alternatives}
+      eta:path.minutes,excluded:excluded.size,weather:`${s.rain} mm simulated rainfall. ${regional.level}. ${regional.advice}`,alternatives,
+      allocation:choice===feasible[0]?'Best individual option in the selected fleet plan.':'Selected for the batch to balance competing requests and shared stock.',
+      completion:Math.round(choice.completion*100)}
     log(s,'Demand',`${r.id} scored ${score(r)} for urgency ${r.urgency} and ${r.people} people affected.`)
     const id = 'M'+String(s.nextMission++).padStart(3,'0')
     const m: Mission = {id,request:r.id,vehicle:v.id,warehouse:w.site,status:s.approval?'approval':'active',loaded:false,route:path,decision}
@@ -198,7 +202,7 @@ export function dispatch(previous: State,event: Event): State {
   if (s.observation&&!freshObservation(s.observation)) {
     delete s.observation
     log(s,'Weather','Live model reading expired. Simulated travel times are in use.')
-    if (event.type==='advance'||event.type==='field-position'||event.type==='release') replan(s,'expired weather reading')
+    if (event.type==='advance'||event.type==='field-position'||event.type==='release'||(event.type==='reported-hazard'&&event.decision==='reject')) replan(s,'expired weather reading')
   }
   if ((event.type==='road'&&typeof event.closed!=='boolean') ||
       (event.type==='vehicle'&&typeof event.broken!=='boolean') ||
@@ -212,6 +216,19 @@ export function dispatch(previous: State,event: Event): State {
       const road = find(s.roads,r=>r.id===event.id,'Road')
       road.closed = event.closed
       log(s,'Safety',`${road.id} ${road.closed?'closed':'reopened'} by operator.`)
+      break
+    }
+    case 'reported-hazard': {
+      const hazard=validateHazard(event.hazard)
+      if (!hazard || !['confirm','reject'].includes(event.decision)) throw new Error('Choose a valid hazard review decision.')
+      if (event.decision==='reject') {
+        log(s,'Operator',`Rejected unverified ${hazard.kind} report near ${hazard.location}. No road restriction applied.`)
+        s.audit=s.audit.slice(-auditLimit)
+        return s
+      }
+      const road=find(s.roads,r=>r.id===event.road,'Road')
+      road.closed=true
+      log(s,'Safety',`Operator confirmed a simulation-only closure of ${road.id} after reported ${hazard.kind} near ${hazard.location}. Field status remains unverified.`)
       break
     }
     case 'rain':

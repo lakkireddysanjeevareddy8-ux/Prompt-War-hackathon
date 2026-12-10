@@ -6,6 +6,7 @@ import { MapPanel } from './MapPanel'
 import { BriefingPanel } from './Monitoring'
 import { environment } from '../orchestrator'
 import { open } from '../model'
+import { Copilot } from './Copilot'
 
 const agents = [
   {name:'Weather',title:'Weather Intelligence',icon:CloudRain,description:'Evaluates rainfall thresholds and estimates road slowdown.'},
@@ -70,7 +71,7 @@ export function Reports({state}:{state:State}) {
   const entries=state.audit.filter(e=>e.mission?.id===selected)
   const position=Math.min(index,Math.max(0,entries.length-1))
   const current=entries[position]
-  return <div className="stack"><BriefingPanel counts={{open:state.missions.filter(open).length,held:state.missions.filter(m=>m.status==='held').length,delivered:state.missions.filter(m=>m.status==='delivered').length,restricted:environment(state).excluded.size,stopped:state.stopped}}/><section className="panel"><header className="panel-head"><div><h2>Mission replay</h2><p>Step through historical routes and decisions against the current network.</p></div><button className="secondary" onClick={()=>exportAudit(state)}><Download size={15}/> Export audit</button></header>
+  return <div className="stack"><Copilot state={state}/><BriefingPanel counts={{open:state.missions.filter(open).length,held:state.missions.filter(m=>m.status==='held').length,delivered:state.missions.filter(m=>m.status==='delivered').length,restricted:environment(state).excluded.size,stopped:state.stopped}}/><section className="panel"><header className="panel-head"><div><h2>Mission replay</h2><p>Step through historical routes and decisions against the current network.</p></div><button className="secondary" onClick={()=>exportAudit(state)}><Download size={15}/> Export audit</button></header>
     <div className="replay-controls"><label>Mission<select aria-label="Mission" value={selected} onChange={event=>{setSelected(event.target.value);setIndex(0)}}><option value="">Select a mission</option>{state.missions.map(m=><option key={m.id}>{m.id}</option>)}</select></label>
     {current&&<div className="row-actions" role="group" aria-label="Replay controls"><button className="icon-btn" aria-label="Previous decision" disabled={!position} onClick={()=>setIndex(position-1)}><ArrowLeft size={16}/></button><span>{position+1} / {entries.length}</span><button className="icon-btn" aria-label="Next decision" disabled={position+1>=entries.length} onClick={()=>setIndex(position+1)}><ArrowRight size={16}/></button></div>}</div>
     {current&&<p className="empty" role="status"><strong>Step {current.tick} · {current.agent}</strong> · {current.text}</p>}

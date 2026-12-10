@@ -4,7 +4,9 @@ import { stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { briefingQueryKeys, createGemini, createWeather, parseCounts, resolveGeminiModel } from './integrations.ts'
 import { createIntake } from './intake.ts'
-import { intakeReport } from './requestBody.ts'
+import { readTextBody } from './requestBody.ts'
+import { requestBudget, sameOrigin } from './apiProtection.ts'
+import { createCopilot } from './copilot.ts'
 
 const mime: Record<string,string> = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png'}
 function json(response: ServerResponse,status: number,body: unknown) {
@@ -12,7 +14,7 @@ function json(response: ServerResponse,status: number,body: unknown) {
   response.end(JSON.stringify(body))
 }
 type HandlerOptions = {dist?:string;geminiKey?:string;model?:string;fetcher?:typeof fetch}
-export type ApiPath = '/healthz' | '/api/weather' | '/api/briefing' | '/api/intake'
+export type ApiPath = '/healthz' | '/api/weather' | '/api/briefing' | '/api/intake' | '/api/copilot'
 
 export function createRequestHandler(options:HandlerOptions = {}) {
   const root=resolve(options.dist??'dist')
@@ -21,6 +23,15 @@ export function createRequestHandler(options:HandlerOptions = {}) {
   const key=options.geminiKey?.trim()
   const briefing=createGemini(options.fetcher??fetch,key,model)
   const intake=createIntake(options.fetcher??fetch,key,model)
+  const copilot=createCopilot(options.fetcher??fetch,key,model)
+  const budgets={briefing:requestBudget(),intake:requestBudget(),copilot:requestBudget()}
+  function withinBudget(response:ServerResponse,endpoint:keyof typeof budgets) {
+    const retry=budgets[endpoint]()
+    if (!retry) return true
+    response.setHeader('Retry-After',retry)
+    json(response,429,{error:'AI endpoint busy. Try again shortly.'})
+    return false
+  }
   return async (request:IncomingMessage,response:ServerResponse,route?:ApiPath)=>{
     response.setHeader('X-Content-Type-Options','nosniff')
     response.setHeader('Referrer-Policy','no-referrer')
@@ -31,20 +42,23 @@ export function createRequestHandler(options:HandlerOptions = {}) {
       if (!request.url || request.url.length>2048 || !request.url.startsWith('/')) return json(response,400,{error:'Invalid URL'})
       const url=new URL(request.url,'http://localhost')
       const path=route??url.pathname
-      if (path==='/api/intake' && request.method==='POST') {
-        if (['cross-site','same-site'].includes(request.headers['sec-fetch-site']??'')) return json(response,403,{error:'Same-origin requests only'})
-        if (request.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json') {
+      if ((path==='/api/intake'||path==='/api/copilot') && request.method==='POST') {
+        if (!sameOrigin(request)) return json(response,403,{error:'Same-origin requests only'})
+        if (request.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json' ||
+          (request.headers['content-encoding']&&request.headers['content-encoding']!=='identity')) {
           return json(response,415,{error:'Send application/json'})
         }
-        const body=await intakeReport(request)
-        if (body.status!==200) return json(response,body.status,{error:'Invalid or oversized report'})
-        return json(response,200,await intake(body.report))
+        const reporting=path==='/api/intake'
+        if (!withinBudget(response,reporting?'intake':'copilot')) return
+        const body=await (reporting?readTextBody(request,'report',10,2000):readTextBody(request,'question',4,400))
+        if (body.status!==200) return json(response,body.status,{error:'Invalid, oversized or incomplete request'})
+        return json(response,200,reporting?await intake(body.text):await copilot(body.text))
       }
       if (!['GET','HEAD'].includes(request.method??'')) {
         response.setHeader('Allow','GET, HEAD')
         return json(response,405,{error:'Method unsupported'})
       }
-      if (path==='/api/intake') {
+      if (path==='/api/intake'||path==='/api/copilot') {
         response.setHeader('Allow','POST')
         return json(response,405,{error:'Use POST'})
       }
@@ -60,9 +74,12 @@ export function createRequestHandler(options:HandlerOptions = {}) {
         if (request.method==='HEAD') return json(response,405,{error:'Use GET'})
         if (path==='/api/weather') return json(response,200,await weather())
         if (path==='/api/briefing') {
+          if (!sameOrigin(request)) return json(response,403,{error:'Same-origin requests only'})
           if (route && !url.search) return json(response,200,{status:'ok',requiredQuery:briefingQueryKeys})
           const data=parseCounts(url.searchParams)
-          return data ? json(response,200,await briefing(data)) : json(response,400,{error:'Invalid briefing counts'})
+          if (!data) return json(response,400,{error:'Invalid briefing counts'})
+          if (withinBudget(response,'briefing')) return json(response,200,await briefing(data))
+          return
         }
         return json(response,404,{error:'Endpoint not found'})
       }

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const root=fileURLToPath(new URL('..',import.meta.url))
 const output=join(root,'.vercel','output')
-const endpoints=['healthz','weather','briefing','intake']
+const endpoints=['healthz','weather','briefing','intake','copilot']
 const json=(value)=>JSON.stringify(value,null,2)+'\n'
 
 await mkdir(output,{recursive:true})

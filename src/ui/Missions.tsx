@@ -3,6 +3,7 @@ import { ArrowRight, Box, Check, ClipboardCheck, Clock3, CircleAlert, Flag, MapP
 import { score } from '../agents/demand'
 import { environment } from '../orchestrator'
 import { open, type Entry, type Event, type Mission, type State } from '../model'
+import { alternatives } from '../services/contingency'
 
 export type Send = (event:Event)=>boolean
 export const status={approval:'Awaiting approval',active:'Dispatched',held:'On hold',arrived:'Awaiting receipt',delivered:'Delivered',released:'Released'}
@@ -42,9 +43,14 @@ export function MissionList({state,send,compact=false}:{state:State;send:Send;co
     return events
   },[compact,state.audit])
   const openCount=state.missions.filter(open).length
+  const contingencies=compact?[]:alternatives(state)
   return <section className={`panel mission-panel ${compact?'compact-missions':''}`} aria-labelledby="missions-title">
     <header className="panel-head"><div><h2 id="missions-title"><Route size={17}/> {compact?'Mission pipeline':'Dispatch and verification'}</h2><p>{openCount} open missions{!compact?` · ${state.missions.filter(m=>m.status==='held').length} on hold`:''}</p></div>
     <button className={compact?'secondary':'primary'} disabled={state.stopped||!state.missions.some(m=>m.status==='active')} onClick={()=>send({type:'advance'})}><Play size={14}/> Advance step</button></header>
+    {contingencies.length>0&&<details className="mission-explanation">
+      <summary>Contingency options · {contingencies.length}</summary>
+      <ul className="alternatives">{contingencies.map((option,index)=><li key={index}>{option}</li>)}</ul>
+    </details>}
     {missions.length?missions.map(m=><MissionRow key={m.id} m={m} state={state} send={send} compact={compact} entries={eventsByMission.get(m.id)}/>):
       <p className="empty">No missions have been assigned.</p>}
   </section>
@@ -74,9 +80,10 @@ function MissionRow({m,state,send,compact,entries}:{m:Mission;state:State;send:S
         <dl className="intake-facts">
           <dt>Priority</dt><dd>Score {m.decision?.priority??score(r)} · urgency tier {r.urgency} · {r.people} affected.</dd>
           <dt>Warehouse</dt><dd>{siteName(state,m.warehouse)} · {r.units} {r.supply.toLowerCase()} units requested{m.decision?` · ${m.decision.available} available at dispatch`:''}.</dd>
-          <dt>Vehicle</dt><dd>{vehicle.name} · capacity {vehicle.capacity} units{m.decision?' · shortest feasible total travel time, with smaller capacity preferred at equal ETA':''}.</dd>
+          <dt>Vehicle</dt><dd>{vehicle.name} · capacity {vehicle.capacity} units. {m.decision?.allocation}</dd>
           <dt>Route</dt><dd>{m.route.roads.join(' → ')||'No remaining road segments'} · {m.route.minutes} min remaining{m.decision?` · initial ETA ${m.decision.eta} min with ${m.decision.excluded} restricted links excluded`:''}.</dd>
           <dt>Weather and hazards</dt><dd>{m.decision?.weather??'Initial weather context unavailable.'} Current simulated rain: {state.rain} mm. {environment(state).regional.level}.</dd>
+          {m.decision?.completion!==undefined&&<><dt>Scenario estimate</dt><dd>{m.decision.completion}% modeled route completion at assignment, based on assumed independent road risks.</dd></>}
           <dt>Operator action</dt><dd>{m.hold??(m.status==='arrived'?'Confirm delivery receipt.':m.status==='approval'?'Approve before dispatch.':state.stopped&&open(m)?'Resume operations when authorized.':'No intervention recorded.')}</dd>
         </dl>
         {m.decision?.alternatives.length ? <ul className="alternatives">{m.decision.alternatives.map((reason,index)=><li key={index}>{reason}</li>)}</ul>:

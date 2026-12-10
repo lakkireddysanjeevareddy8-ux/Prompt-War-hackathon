@@ -1,4 +1,4 @@
-import { supplyKinds } from '../shared/intake'
+import { supplyKinds, type ReportedHazard } from '../shared/intake'
 export const supplies = supplyKinds
 export const auditLimit = 400
 export type Supply = typeof supplies[number]
@@ -12,7 +12,7 @@ export type Relief = { id: string; site: string; supply: Supply; units: number; 
 export type Route = { nodes: string[]; roads: string[]; minutes: number }
 export type Observation = { observedAt: string; rain: number; wind: number; code?: number }
 export type FieldPosition = { lat:number; lng:number; accuracy:number; at:string }
-export type Decision = { priority:number; available:number; capacity:number; eta:number; excluded:number; weather:string; alternatives:string[] }
+export type Decision = { priority:number; available:number; capacity:number; eta:number; excluded:number; weather:string; alternatives:string[]; allocation?:string; completion?:number }
 export type ReliefInput = Omit<Relief,'id'|'reason'>
 export type Mission = { id: string; request: string; vehicle: string; warehouse: string; status: 'approval' | 'active' | 'held' | 'arrived' | 'delivered' | 'released'; loaded: boolean; route: Route; proof?: string; hold?: string; decision?: Decision }
 export type Entry = { seq: number; tick: number; agent: Agent; text: string; mission?: Mission }
@@ -26,6 +26,7 @@ export type State = {
 export type Event =
   | { type: 'plan' } | { type: 'advance' }
   | { type: 'road'; id: string; closed: boolean }
+  | { type: 'reported-hazard'; road: string; hazard: ReportedHazard; decision:'confirm'|'reject' }
   | { type: 'rain'; value: number }
   | { type: 'vehicle'; id: string; broken: boolean }
   | { type: 'stock'; site: string; supply: Supply; units: number }
