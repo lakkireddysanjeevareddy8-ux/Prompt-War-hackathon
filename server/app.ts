@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
-import { createGemini, createWeather, parseCounts } from './integrations.ts'
+import { briefingQueryKeys, createGemini, createWeather, parseCounts } from './integrations.ts'
 import { createIntake } from './intake.ts'
 import { intakeReport } from './requestBody.ts'
 
@@ -53,6 +53,7 @@ export function createRequestHandler(options:HandlerOptions = {}) {
         if (request.method==='HEAD') return json(response,405,{error:'Use GET'})
         if (path==='/api/weather') return json(response,200,await weather())
         if (path==='/api/briefing') {
+          if (route && !url.search) return json(response,200,{status:'ok',requiredQuery:briefingQueryKeys})
           const data=parseCounts(url.searchParams)
           return data ? json(response,200,await briefing(data)) : json(response,400,{error:'Invalid briefing counts'})
         }

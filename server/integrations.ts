@@ -4,6 +4,7 @@ export type WeatherResult = WeatherReading | { source: 'unavailable' }
 type Fetch = typeof fetch
 
 const counts = ['open','held','delivered','restricted'] as const
+export const briefingQueryKeys = [...counts,'stopped'] as const
 export function parseCounts(query: URLSearchParams): Counts | undefined {
   const values = counts.map(key=>query.get(key))
   const stopped = query.get('stopped')

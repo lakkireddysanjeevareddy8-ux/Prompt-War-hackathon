@@ -55,7 +55,10 @@ describe('Vercel entry points',()=>{
     expect(await response.json()).toMatchObject({source:'live',temperature:28,wind:12})
     expect(upstream).toHaveBeenCalledTimes(1)
   })
-  it('preserves briefing query parameters and returns deterministic JSON without a key',async()=>{
+  it('reports briefing readiness and preserves query validation and fallback',async()=>{
+    const readiness=await request(base+'/api/briefing')
+    expect(readiness.status).toBe(200)
+    expect(await readiness.json()).toEqual({status:'ok',requiredQuery:['open','held','delivered','restricted','stopped']})
     const response=await request(base+'/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0')
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({source:'deterministic',text:expect.stringContaining('4 open missions')})

@@ -110,6 +110,7 @@ After an authorized deployment, verify the JSON endpoints in PowerShell:
 $base = 'https://prompt-war-hackathon-amber.vercel.app'
 Invoke-RestMethod "$base/healthz"
 Invoke-RestMethod "$base/api/weather"
+Invoke-RestMethod "$base/api/briefing"  # Vercel readiness and required query fields
 Invoke-RestMethod "$base/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0"
 Invoke-RestMethod "$base/api/intake" -Method Post -ContentType 'application/json' -Body (@{report='Deliver 20 water bottles to Ajit Singh Nagar Camp today.'} | ConvertTo-Json -Compress)
 ```
