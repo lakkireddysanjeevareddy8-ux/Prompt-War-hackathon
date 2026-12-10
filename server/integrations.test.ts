@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { once } from 'node:events'
 import { createApp } from './app.ts'
-import { createGemini, createWeather, parseCounts } from './integrations.ts'
+import { createGemini, createWeather, parseCounts, resolveGeminiModel } from './integrations.ts'
 
 const counts = {open:4,held:1,delivered:2,restricted:1,stopped:false}
 const query = 'open=4&held=1&delivered=2&restricted=1&stopped=0'
@@ -29,6 +29,9 @@ describe('Gemini briefing gateway',()=>{
     expect(upstream).toHaveBeenCalledTimes(1)
   })
   it('falls back for absent credentials, rate limits and transport failures',async()=>{
+    expect(resolveGeminiModel(undefined)).toEqual({model:'gemini-flash-lite-latest',source:'default'})
+    expect(resolveGeminiModel('GEMINI_MODEL=invalid')).toEqual({model:'gemini-flash-lite-latest',source:'invalid-runtime-env'})
+    expect(resolveGeminiModel('gemini-3.1-flash-lite')).toEqual({model:'gemini-3.1-flash-lite',source:'runtime-env'})
     const upstream=vi.fn<typeof fetch>().mockRejectedValue(new Error('Timeout'))
     expect(await createGemini(upstream,undefined,'gemini-2.5-flash-lite')(counts)).toMatchObject({source:'deterministic'})
     expect(upstream).not.toHaveBeenCalled()

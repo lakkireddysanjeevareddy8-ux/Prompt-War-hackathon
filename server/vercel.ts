@@ -3,14 +3,13 @@ import { createRequestHandler, type ApiPath } from './app.ts'
 import { resolveGeminiModel } from './integrations.ts'
 
 export function vercelHandler(path:ApiPath) {
-  const configuredModel=process.env.GEMINI_MODEL?.trim()
-  const model=resolveGeminiModel(configuredModel)
+  const {model,source}=resolveGeminiModel(process.env.GEMINI_MODEL)
   const handle=createRequestHandler({geminiKey:process.env.GEMINI_API_KEY,model})
   const reportModel=path==='/api/briefing'||path==='/api/intake'
   return (request:IncomingMessage,response:ServerResponse) => {
-    if (reportModel && /^gemini-[a-z0-9.-]{1,73}$/.test(model)) {
+    if (reportModel) {
       response.setHeader('X-Resq-Gemini-Model',model)
-      response.setHeader('X-Resq-Gemini-Model-Source',configuredModel?'runtime-env':'default')
+      response.setHeader('X-Resq-Gemini-Model-Source',source)
     }
     return handle(request,response,path)
   }

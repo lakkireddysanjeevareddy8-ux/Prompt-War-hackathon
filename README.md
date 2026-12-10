@@ -104,7 +104,7 @@ Set these in **Project Settings → Environment Variables**, scoped to **Product
 
 Health checks and Open-Meteo need no environment variables. Same-origin weather requests, command-line checks and top-level browser links are supported. The weather endpoint keeps its shared cache and upstream cooldown. Cross-origin browser embeds and fetches stay restricted, as do cross-origin Gemini and intake requests. The server does not use `Origin`, `Referer` or forwarded host/protocol headers as proof of same origin. Keep `GEMINI_API_KEY` free of any `VITE_` prefix. Vercel supplies the runtime, so leave `PORT` unset. The provider cooldown and weather cache are in memory per warm function instance. Project-level provider quotas apply across instances.
 
-Vercel briefing and intake responses report the selected model ID in `X-Resq-Gemini-Model` and its configuration source in `X-Resq-Gemini-Model-Source`. These headers show the requested model. Response `source: gemini` confirms successful generation. Production environment changes require a new deployment.
+Vercel briefing and intake responses report the selected model ID in `X-Resq-Gemini-Model` and its configuration source in `X-Resq-Gemini-Model-Source`. These headers show the requested model. An invalid runtime model value is never displayed. The server selects the default and labels the selection `invalid-runtime-env`. Response `source: gemini` confirms successful generation. Production environment changes require a new deployment.
 
 After an authorized deployment, verify the JSON endpoints in PowerShell:
 

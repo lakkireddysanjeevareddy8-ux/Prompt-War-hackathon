@@ -15,7 +15,7 @@ const upstream=vi.fn<typeof fetch>(async input=>{
 
 beforeAll(async()=>{
   vi.stubEnv('GEMINI_API_KEY','')
-  vi.stubEnv('GEMINI_MODEL','  gemini-flash-lite-latest  ')
+  vi.stubEnv('GEMINI_MODEL','  "gemini-flash-lite-latest"  ')
   vi.stubGlobal('fetch',upstream)
   const routes={
     '/api/healthz':(await import('./vercel-entry/healthz.ts')).default,

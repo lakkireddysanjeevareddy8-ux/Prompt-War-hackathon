@@ -4,7 +4,13 @@ export type WeatherResult = WeatherReading | { source: 'unavailable' }
 type Fetch = typeof fetch
 
 export const defaultGeminiModel='gemini-flash-lite-latest'
-export const resolveGeminiModel=(value?:string)=>value?.trim()||defaultGeminiModel
+export function resolveGeminiModel(value?:string) {
+  const configured=value?.trim()
+  if (!configured) return {model:defaultGeminiModel,source:'default'}
+  const model=configured.replace(/^(["'])(.*)\1$/,'$2').trim()
+  if (/^gemini-[a-z0-9.-]{1,73}$/.test(model)) return {model,source:'runtime-env'}
+  return {model:defaultGeminiModel,source:'invalid-runtime-env'}
+}
 
 const counts = ['open','held','delivered','restricted'] as const
 export const briefingQueryKeys = [...counts,'stopped'] as const
