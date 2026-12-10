@@ -102,7 +102,7 @@ Set these in **Project Settings → Environment Variables**, scoped to **Product
 | `GEMINI_API_KEY` | Optional server-only Gemini credential. Leave it unset for manual intake review and deterministic briefings. |
 | `GEMINI_MODEL` | Optional server-only model ID, default `gemini-2.5-flash-lite`. Use an accessible model that supports structured JSON output for intake. |
 
-Health checks and Open-Meteo need no environment variables. Keep `GEMINI_API_KEY` free of any `VITE_` prefix. Vercel supplies the runtime, so leave `PORT` unset. The provider cooldown and weather cache are in memory per warm function instance. Project-level provider quotas apply across instances.
+Health checks and Open-Meteo need no environment variables. Same-origin weather requests, command-line checks and top-level browser links are supported. The weather endpoint keeps its shared cache and upstream cooldown. Cross-origin browser embeds and fetches stay restricted, as do cross-origin Gemini and intake requests. The server does not use `Origin`, `Referer` or forwarded host/protocol headers as proof of same origin. Keep `GEMINI_API_KEY` free of any `VITE_` prefix. Vercel supplies the runtime, so leave `PORT` unset. The provider cooldown and weather cache are in memory per warm function instance. Project-level provider quotas apply across instances.
 
 After an authorized deployment, verify the JSON endpoints in PowerShell:
 

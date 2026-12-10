@@ -49,7 +49,13 @@ export function createRequestHandler(options:HandlerOptions = {}) {
       }
       if (path==='/healthz') return json(response,200,{status:'ok'})
       if (path.startsWith('/api/')) {
-        if (['cross-site','same-site'].includes(request.headers['sec-fetch-site']??'')) return json(response,403,{error:'Same-origin requests only'})
+        // Allow following a public weather link while keeping cross-origin embeds
+        // and programmatic requests behind the existing Fetch Metadata policy.
+        const publicWeatherNavigation=path==='/api/weather' && request.method==='GET' &&
+          request.headers['sec-fetch-mode']==='navigate' && request.headers['sec-fetch-dest']==='document'
+        if (!publicWeatherNavigation && ['cross-site','same-site'].includes(request.headers['sec-fetch-site']??'')) {
+          return json(response,403,{error:'Same-origin requests only'})
+        }
         if (request.method==='HEAD') return json(response,405,{error:'Use GET'})
         if (path==='/api/weather') return json(response,200,await weather())
         if (path==='/api/briefing') {

@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { createServer } from 'node:http'
+import { createServer, get } from 'node:http'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const request=fetch
@@ -49,11 +49,33 @@ describe('Vercel entry points',()=>{
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(await response.json()).toEqual({status:'ok'})
   })
-  it('returns live weather JSON with the shared upstream adapter',async()=>{
-    const response=await request(base+'/api/weather')
+  it('serves frontend and external weather navigation through the same cached adapter',async()=>{
+    const response=await request(base+'/api/weather',{headers:{'Sec-Fetch-Site':'same-origin',Referer:base+'/'}})
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({source:'live',temperature:28,wind:12})
+
+    const navigation={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'navigate','Sec-Fetch-Dest':'document',Referer:'https://example.com/'}
+    // Node's fetch rewrites Sec-Fetch-Mode, so use HTTP for a navigation fixture.
+    const external=await new Promise<{status?:number;allowOrigin?:string;body:string}>((resolve,reject)=>{
+      get(base+'/api/weather',{headers:navigation},response=>{
+        response.setEncoding('utf8')
+        let body=''
+        response.on('data',chunk=>{body+=chunk})
+        response.on('end',()=>resolve({
+          status:response.statusCode,allowOrigin:response.headers['access-control-allow-origin'],body,
+        }))
+        response.on('error',reject)
+      }).on('error',reject)
+    })
+    expect(external.status).toBe(200)
+    expect(external.allowOrigin).toBeUndefined()
+    expect(JSON.parse(external.body)).toMatchObject({source:'live',temperature:28,wind:12})
     expect(upstream).toHaveBeenCalledTimes(1)
+
+    const spoofed={'Sec-Fetch-Site':'cross-site','Sec-Fetch-Mode':'cors',Origin:'https://example.com',
+      Referer:base+'/', 'X-Forwarded-Host':new URL(base).host,'X-Forwarded-Proto':'https'}
+    expect((await request(base+'/api/weather',{headers:spoofed})).status).toBe(403)
+    expect((await request(base+'/api/briefing',{headers:navigation})).status).toBe(403)
   })
   it('reports briefing readiness and preserves query validation and fallback',async()=>{
     const readiness=await request(base+'/api/briefing')
