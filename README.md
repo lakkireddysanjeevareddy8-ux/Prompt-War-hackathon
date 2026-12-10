@@ -93,7 +93,26 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 
 ## Vercel and Supabase
 
-For a credential-free public demo, import the GitHub repository into Vercel after the approved push. Use the **Vite** preset, **Node.js 24**, `npm ci` to install, `npm run build` to build and `dist` as the output directory. The UI navigates inside one page. Static hosting supports simulated dispatch, the offline map, manual intake, deterministic briefings and browser-local persistence. Live weather, live Gemini and HTTP health checks are available from the separate Node backend. To retain those APIs behind a Vercel frontend in a later deployment, proxy `/api/:path*` to the HTTPS Node backend with a same-origin Vercel rewrite. [Vercel Vite documentation](https://vercel.com/docs/frameworks/frontend/vite) · [External rewrites](https://vercel.com/docs/routing/rewrites)
+Use the repository root, the **Vite** preset, **Node.js 24**, `npm ci` to install, `npm run build` to build, and `dist` as the frontend output. Vercel discovers the four Node Functions in `api/`. They share the Cloud Run request handler and provider adapters. The application navigates inside a single page. The only rewrite maps `/healthz` to `/api/healthz`. [Vercel Vite documentation](https://vercel.com/docs/frameworks/frontend/vite) · [Node.js Functions](https://vercel.com/docs/functions/runtimes/node-js)
+
+Set these in **Project Settings → Environment Variables**, scoped to **Production**. Set them separately for Preview if you want live Gemini there.
+
+| Variable | Value |
+|---|---|
+| `GEMINI_API_KEY` | Optional server-only Gemini credential. Leave it unset for manual intake review and deterministic briefings. |
+| `GEMINI_MODEL` | Optional server-only model ID, default `gemini-2.5-flash-lite`. Use an accessible model that supports structured JSON output for intake. |
+
+Health checks and Open-Meteo need no environment variables. Keep `GEMINI_API_KEY` free of any `VITE_` prefix. Vercel supplies the runtime, so leave `PORT` unset. The provider cooldown and weather cache are in memory per warm function instance. Project-level provider quotas apply across instances.
+
+After an authorized deployment, verify the JSON endpoints in PowerShell:
+
+```powershell
+$base = 'https://prompt-war-hackathon-amber.vercel.app'
+Invoke-RestMethod "$base/healthz"
+Invoke-RestMethod "$base/api/weather"
+Invoke-RestMethod "$base/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0"
+Invoke-RestMethod "$base/api/intake" -Method Post -ContentType 'application/json' -Body (@{report='Deliver 20 water bottles to Ajit Singh Nagar Camp today.'} | ConvertTo-Json -Compress)
+```
 
 Supabase is outside the frozen submission. There are no Supabase dependencies, database migrations, authentication flows or environment variables to configure. Scenario state is browser-local and can differ across browsers or origins.
 
@@ -104,7 +123,7 @@ Run from the repository root only after approving the Phase 2 push. The current 
 ```powershell
 git status --short --branch
 git check-ignore -- .env
-git add -- README.md docs server shared src
+git add -- README.md docs server shared src api vercel.json package.json package-lock.json tsconfig.json eslint.config.js
 git diff --cached --check
 git diff --cached --stat
 git commit -m "Prepare RESQ SWARM Phase 2 competition submission"

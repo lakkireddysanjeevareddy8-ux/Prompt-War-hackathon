@@ -1,4 +1,4 @@
-import { createServer, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
@@ -11,13 +11,16 @@ function json(response: ServerResponse,status: number,body: unknown) {
   response.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'})
   response.end(JSON.stringify(body))
 }
-export function createApp(options: {dist?:string;geminiKey?:string;model?:string;fetcher?:typeof fetch} = {}) {
+type HandlerOptions = {dist?:string;geminiKey?:string;model?:string;fetcher?:typeof fetch}
+export type ApiPath = '/healthz' | '/api/weather' | '/api/briefing' | '/api/intake'
+
+export function createRequestHandler(options:HandlerOptions = {}) {
   const root=resolve(options.dist??'dist')
   const weather=createWeather(options.fetcher??fetch)
   const model=options.model??'gemini-2.5-flash-lite'
   const briefing=createGemini(options.fetcher??fetch,options.geminiKey,model)
   const intake=createIntake(options.fetcher??fetch,options.geminiKey,model)
-  return createServer({requestTimeout:10_000,headersTimeout:7_000,maxHeaderSize:8192},async (request,response)=>{
+  return async (request:IncomingMessage,response:ServerResponse,route?:ApiPath)=>{
     response.setHeader('X-Content-Type-Options','nosniff')
     response.setHeader('Referrer-Policy','no-referrer')
     response.setHeader('X-Frame-Options','DENY')
@@ -26,7 +29,8 @@ export function createApp(options: {dist?:string;geminiKey?:string;model?:string
     try {
       if (!request.url || request.url.length>2048 || !request.url.startsWith('/')) return json(response,400,{error:'Invalid URL'})
       const url=new URL(request.url,'http://localhost')
-      if (url.pathname==='/api/intake' && request.method==='POST') {
+      const path=route??url.pathname
+      if (path==='/api/intake' && request.method==='POST') {
         if (['cross-site','same-site'].includes(request.headers['sec-fetch-site']??'')) return json(response,403,{error:'Same-origin requests only'})
         if (request.headers['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json') {
           return json(response,415,{error:'Send application/json'})
@@ -39,16 +43,16 @@ export function createApp(options: {dist?:string;geminiKey?:string;model?:string
         response.setHeader('Allow','GET, HEAD')
         return json(response,405,{error:'Method unsupported'})
       }
-      if (url.pathname==='/api/intake') {
+      if (path==='/api/intake') {
         response.setHeader('Allow','POST')
         return json(response,405,{error:'Use POST'})
       }
-      if (url.pathname==='/healthz') return json(response,200,{status:'ok'})
-      if (url.pathname.startsWith('/api/')) {
+      if (path==='/healthz') return json(response,200,{status:'ok'})
+      if (path.startsWith('/api/')) {
         if (['cross-site','same-site'].includes(request.headers['sec-fetch-site']??'')) return json(response,403,{error:'Same-origin requests only'})
         if (request.method==='HEAD') return json(response,405,{error:'Use GET'})
-        if (url.pathname==='/api/weather') return json(response,200,await weather())
-        if (url.pathname==='/api/briefing') {
+        if (path==='/api/weather') return json(response,200,await weather())
+        if (path==='/api/briefing') {
           const data=parseCounts(url.searchParams)
           return data ? json(response,200,await briefing(data)) : json(response,400,{error:'Invalid briefing counts'})
         }
@@ -72,5 +76,10 @@ export function createApp(options: {dist?:string;geminiKey?:string;model?:string
       if (!response.headersSent) json(response,400,{error:'Invalid request'})
       else response.destroy()
     }
-  })
+  }
+}
+
+export function createApp(options:HandlerOptions = {}) {
+  const handle=createRequestHandler(options)
+  return createServer({requestTimeout:10_000,headersTimeout:7_000,maxHeaderSize:8192},(request,response)=>handle(request,response))
 }

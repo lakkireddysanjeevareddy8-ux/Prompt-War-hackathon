@@ -2,6 +2,7 @@
     "name": "resq-swarm",
     "private": true,
     "type": "module",
+    "engines": { "node": "24.x" },
     "scripts": {
         "dev": "vite",
         "build": "tsc --noEmit && vite build",
@@ -9,7 +10,7 @@
         "test": "vitest run",
         "preview": "vite preview",
         "start": "node --env-file-if-exists=.env server/index.ts",
-        "lint": "eslint src server shared"
+        "lint": "eslint src server shared api"
     },
     "dependencies": {
         "@tailwindcss/vite": "^4.1.0",

@@ -1,0 +1,78 @@
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+const request=fetch
+const report='Deliver 20 water bottles to Ajit Singh Nagar Camp today.'
+let server: ReturnType<typeof createServer>
+let base: string
+const upstream=vi.fn<typeof fetch>(async input=>{
+  if (!String(input).startsWith('https://api.open-meteo.com/')) throw new Error('Unexpected upstream request')
+  return Response.json({current:{
+    time:new Date().toISOString().slice(0,16),temperature_2m:28,precipitation:0,wind_speed_10m:12,weather_code:0,
+  }})
+})
+
+beforeAll(async()=>{
+  vi.stubEnv('GEMINI_API_KEY','')
+  vi.stubGlobal('fetch',upstream)
+  const routes={
+    '/api/healthz':(await import('../api/healthz.ts')).default,
+    '/api/weather':(await import('../api/weather.ts')).default,
+    '/api/briefing':(await import('../api/briefing.ts')).default,
+    '/api/intake':(await import('../api/intake.ts')).default,
+  }
+  server=createServer((req,res)=>{
+    const path=new URL(req.url??'/', 'http://localhost').pathname as keyof typeof routes
+    // Model the rewrite destination that the Vercel function can receive.
+    const route=Object.hasOwn(routes,path)?routes[path]:undefined
+    if (route) void route(req,res)
+    else res.writeHead(404).end()
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  const address=server.address()
+  if (!address||typeof address==='string') throw new Error('No test server address')
+  base=`http://127.0.0.1:${address.port}`
+})
+afterAll(async()=>{
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  if (server?.listening) { server.close(); await once(server,'close') }
+})
+
+describe('Vercel entry points',()=>{
+  it('serves health JSON at the destination of the public /healthz rewrite',async()=>{
+    const response=await request(base+'/api/healthz')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toMatch(/^application\/json/)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({status:'ok'})
+  })
+  it('returns live weather JSON with the shared upstream adapter',async()=>{
+    const response=await request(base+'/api/weather')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({source:'live',temperature:28,wind:12})
+    expect(upstream).toHaveBeenCalledTimes(1)
+  })
+  it('preserves briefing query parameters and returns deterministic JSON without a key',async()=>{
+    const response=await request(base+'/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({source:'deterministic',text:expect.stringContaining('4 open missions')})
+    expect((await request(base+'/api/briefing?open=-1')).status).toBe(400)
+  })
+  it('reads the intake POST stream and preserves schema, limits and cross-site validation',async()=>{
+    const send=(body:string,extra:Record<string,string>={})=>request(base+'/api/intake',{
+      method:'POST',headers:{'Content-Type':'application/json',...extra},body,
+    })
+    const response=await send(JSON.stringify({report}))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({source:'manual',reason:'unconfigured'})
+    const bad=await send('{invalid')
+    expect(bad.status).toBe(400)
+    expect(bad.headers.get('content-type')).toMatch(/^application\/json/)
+    expect((await send(JSON.stringify({report:'X'.repeat(9000)}))).status).toBe(413)
+    expect((await send(JSON.stringify({report}),{'Sec-Fetch-Site':'cross-site'})).status).toBe(403)
+    expect((await request(base+'/api/intake')).headers.get('allow')).toBe('POST')
+  })
+})
