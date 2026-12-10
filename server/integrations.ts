@@ -1,5 +1,5 @@
 import { deterministicBriefing, type Counts, type Briefing } from '../shared/briefing.ts'
-export type WeatherReading = { source: 'live' | 'stale'; observedAt: string; temperature: number; rain: number; wind: number }
+export type WeatherReading = { source: 'live' | 'stale'; observedAt: string; temperature: number; rain: number; wind: number; code?: number }
 export type WeatherResult = WeatherReading | { source: 'unavailable' }
 type Fetch = typeof fetch
 
@@ -58,10 +58,10 @@ export function createWeather(fetcher: Fetch, now = Date.now) {
     const fetchReading = async (): Promise<WeatherResult> => {
       try {
         const url=new URL('https://api.open-meteo.com/v1/forecast')
-        url.search=new URLSearchParams({latitude:'16.515',longitude:'80.642',current:'temperature_2m,precipitation,wind_speed_10m',timezone:'GMT'}).toString()
+        url.search=new URLSearchParams({latitude:'16.515',longitude:'80.642',current:'temperature_2m,precipitation,wind_speed_10m,weather_code',timezone:'GMT'}).toString()
         const response=await fetcher(url,{signal:AbortSignal.timeout(8000),redirect:'error'})
         if (!response.ok) throw new Error('Upstream weather unavailable')
-        const body: {current?: {time?: string;temperature_2m?:number;precipitation?:number;wind_speed_10m?:number}} = await response.json()
+        const body: {current?: {time?: string;temperature_2m?:number;precipitation?:number;wind_speed_10m?:number;weather_code?:number}} = await response.json()
         const current=body.current
         if (!current || typeof current.time!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(current.time) ||
           typeof current.temperature_2m!=='number' || !Number.isFinite(current.temperature_2m) ||
@@ -71,7 +71,7 @@ export function createWeather(fetcher: Fetch, now = Date.now) {
         }
         const time = new Date(current.time+'Z')
         if (!Number.isFinite(time.getTime()) || Math.abs(now()-time.getTime())>3_600_000) throw new Error('Weather reading is out of date')
-        const data: WeatherReading = {source:'live',observedAt:time.toISOString(),temperature:current.temperature_2m,rain:current.precipitation,wind:current.wind_speed_10m}
+        const data: WeatherReading = {source:'live',observedAt:time.toISOString(),temperature:current.temperature_2m,rain:current.precipitation,wind:current.wind_speed_10m,code:typeof current.weather_code==='number'&&Number.isInteger(current.weather_code)&&current.weather_code>=0&&current.weather_code<=99?current.weather_code:undefined}
         cached = {data,at:now()}
         return data
       } catch {

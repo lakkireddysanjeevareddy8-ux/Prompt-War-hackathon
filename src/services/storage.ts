@@ -1,6 +1,7 @@
 import { seed } from '../seed'
 import { dispatch } from '../orchestrator'
-import { open, supplies, type State } from '../model'
+import { auditLimit, open, supplies, type State } from '../model'
+import { validObservation, validPosition } from '../agents/fieldWeather'
 export const storageKey = 'resq-swarm:v1'
 export type StoragePort = Pick<Storage,'getItem'|'setItem'>
 export const initialState = () => dispatch(seed(),{type:'plan'})
@@ -10,6 +11,7 @@ export function restore(storage: StoragePort): { state: State; warning?: string 
     if (!raw) return {state:initialState()}
     const {version,state}: {version:number;state:State} = JSON.parse(raw)
     if (version!==1 || !valid(state)) throw new Error('Invalid snapshot')
+    state.audit=state.audit.slice(-auditLimit)
     return {state}
   } catch {
     return {state:initialState(),warning:'Saved state could not be restored. The default scenario was loaded.'}
@@ -21,6 +23,10 @@ function valid(s: State) {
     ![s.tick,s.seq,s.nextMission,s.nextRequest,s.rain].every(integer) || s.rain>300 ||
     typeof s.stopped!=='boolean' || typeof s.approval!=='boolean') return false
   const network=seed()
+  if ((s.weatherAssist!==undefined&&typeof s.weatherAssist!=='boolean') ||
+      (s.observation!==undefined&&(!s.weatherAssist||!validObservation(s.observation))) ||
+      (s.fieldPositions!==undefined&&(s.fieldPositions===null||typeof s.fieldPositions!=='object'||Array.isArray(s.fieldPositions)||
+        !Object.entries(s.fieldPositions).every(([id,position])=>network.vehicles.some(v=>v.id===id)&&validPosition(position))))) return false
   const same = (a:unknown,b:unknown) => JSON.stringify(a)===JSON.stringify(b)
   if (!same(s.sites,network.sites) || !same(s.roads.map(r=>Object.fromEntries(Object.entries(r).filter(([key])=>key!=='closed'))),network.roads) ||
     !s.roads.every(r=>r.closed===undefined||typeof r.closed==='boolean')) return false
@@ -28,6 +34,8 @@ function valid(s: State) {
   const distinct = (values:string[])=>new Set(values).size===values.length
   const route = (m:State['missions'][number]) => m.route.nodes.length===m.route.roads.length+1 &&
     m.route.nodes.every(at) && integer(m.route.minutes) &&
+    (m.decision===undefined||[m.decision.priority,m.decision.available,m.decision.capacity,m.decision.eta,m.decision.excluded].every(integer)&&
+      typeof m.decision.weather==='string'&&Array.isArray(m.decision.alternatives)&&m.decision.alternatives.every(a=>typeof a==='string')) &&
     m.route.roads.every((id,i)=>s.roads.some(r=>r.id===id &&
       ((r.a===m.route.nodes[i]&&r.b===m.route.nodes[i+1])||(r.b===m.route.nodes[i]&&r.a===m.route.nodes[i+1]))))
   return s.warehouses.length===network.warehouses.length &&
@@ -49,7 +57,7 @@ function valid(s: State) {
       typeof m.loaded==='boolean' && route(m) && (!open(m)||s.vehicles.some(v=>v.id===m.vehicle&&v.site===m.route.nodes[0])) &&
       (m.status!=='arrived'&&m.status!=='delivered'||m.loaded) &&
       (m.proof===undefined||typeof m.proof==='string') && (m.hold===undefined||typeof m.hold==='string')) &&
-    s.audit.length===s.seq && s.audit.every((a,i)=>a.seq===i+1 && integer(a.tick) && a.tick<=s.tick &&
+    s.audit.length<=s.seq && (s.seq===0||s.audit.length>0) && s.audit.every((a,i)=>a.seq===s.seq-s.audit.length+i+1 && integer(a.tick) && a.tick<=s.tick &&
       ['Weather','Demand','Inventory','Routing','Fleet','Safety','Verification','Operator'].includes(a.agent) &&
       typeof a.text==='string' && (!a.mission || (s.missions.some(m=>m.id===a.mission?.id) && route(a.mission))))
 }

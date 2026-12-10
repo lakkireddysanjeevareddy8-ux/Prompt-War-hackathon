@@ -1,4 +1,4 @@
-import { supplies, open, type Agent, type Event, type Mission, type State, type Urgency } from './model'
+import { auditLimit, supplies, open, type Agent, type Event, type Mission, type State, type Urgency } from './model'
 import { demand, score } from './agents/demand'
 import { fleet } from './agents/fleet'
 import { inventory, reserved } from './agents/inventory'
@@ -6,10 +6,12 @@ import { join, routing } from './agents/routing'
 import { safety } from './agents/safety'
 import { verification } from './agents/verification'
 import { weather } from './agents/weather'
+import { freshObservation, regionalRisk, validPosition } from './agents/fieldWeather'
 
 export function environment(s: State) {
   const forecast = weather(s.rain,s.roads)
-  return { ...forecast, excluded:safety(s.roads,forecast.exposed) }
+  const regional=regionalRisk(s.weatherAssist?s.observation:undefined)
+  return { ...forecast, slowdown:forecast.slowdown*regional.factor, regional, excluded:safety(s.roads,forecast.exposed) }
 }
 function log(s: State, agent: Agent, text: string, mission?: Mission) {
   s.audit.push({seq:++s.seq,tick:s.tick,agent,text,mission:mission && structuredClone(mission)})
@@ -33,7 +35,7 @@ function release(s: State,m: Mission,reason: string) {
   log(s,'Fleet',reason,m)
 }
 function replan(s: State,reason: string) {
-  const { excluded, slowdown } = environment(s)
+  const { excluded, slowdown, regional } = environment(s)
   const routes = new Map<string, ReturnType<typeof routing>>()
   const route = (from: string,to: string) => {
     const key = JSON.stringify([from,to])
@@ -90,12 +92,25 @@ function replan(s: State,reason: string) {
   for (const r of demand(s.requests).filter(r=>!served.has(r.id))) {
     const sources = inventory(s,r.supply,r.units)
     const vehicles = fleet(s,r.units)
+    const alternatives: string[] = []
+    const busy=new Set(s.missions.filter(open).map(m=>m.vehicle))
+    for (const w of s.warehouses) {
+      if (!sources.includes(w)) alternatives.push(`${label(s,w.site)}: ${w.stock[r.supply]-reserved(s,w.site,r.supply)} available, ${r.units} required.`)
+    }
+    for (const v of s.vehicles) {
+      if (!vehicles.includes(v)) alternatives.push(`${v.name}: ${v.broken?'out of service':busy.has(v.id)?'already assigned':`capacity ${v.capacity} below ${r.units}`}.`)
+    }
     const options = sources.flatMap(w=>{
       const delivery = route(w.site,r.site)
-      if (!delivery) return []
+      if (!delivery) {
+        alternatives.push(`${label(s,w.site)}: no eligible delivery corridor.`)
+        return []
+      }
       return vehicles.flatMap(v=>{
         const pickup = route(v.site,w.site)
-        return pickup ? [{w,v,path:join(pickup,delivery)}] : []
+        if (pickup) return [{w,v,path:join(pickup,delivery)}]
+        alternatives.push(`${v.name} → ${label(s,w.site)}: no eligible pickup corridor.`)
+        return []
       })
     }).sort((a,b)=>a.path.minutes-b.path.minutes || a.v.capacity-b.v.capacity)
     const choice = options[0]
@@ -108,9 +123,15 @@ function replan(s: State,reason: string) {
       continue
     }
     const {w,v,path} = choice
+    for (const other of options.slice(1)) {
+      const reason=other.path.minutes>path.minutes?'longer travel time':other.v.capacity>v.capacity?'larger vehicle at equal ETA':'stable tie order'
+      alternatives.push(`${other.v.name} via ${label(s,other.w.site)}: ${other.path.minutes} min, ${reason}.`)
+    }
+    const decision={priority:score(r),available:w.stock[r.supply]-reserved(s,w.site,r.supply),capacity:v.capacity,
+      eta:path.minutes,excluded:excluded.size,weather:`${s.rain} mm simulated rainfall. ${regional.level}. ${regional.advice}`,alternatives}
     log(s,'Demand',`${r.id} scored ${score(r)} for urgency ${r.urgency} and ${r.people} people affected.`)
     const id = 'M'+String(s.nextMission++).padStart(3,'0')
-    const m: Mission = {id,request:r.id,vehicle:v.id,warehouse:w.site,status:s.approval?'approval':'active',loaded:false,route:path}
+    const m: Mission = {id,request:r.id,vehicle:v.id,warehouse:w.site,status:s.approval?'approval':'active',loaded:false,route:path,decision}
     s.missions.push(m)
     delete r.reason
     log(s,'Inventory',`${r.units} ${r.supply.toLowerCase()} units reserved at ${label(s,w.site)}.`,m)
@@ -157,7 +178,13 @@ function advance(s: State) {
 }
 
 export function dispatch(previous: State,event: Event): State {
-  const s = structuredClone(previous)
+  const s:State = structuredClone({...previous,audit:[]})
+  s.audit = previous.audit.slice(-auditLimit)
+  if (s.observation&&!freshObservation(s.observation)) {
+    delete s.observation
+    log(s,'Weather','Live model reading expired. Simulated travel times are in use.')
+    if (event.type==='advance'||event.type==='field-position'||event.type==='release') replan(s,'expired weather reading')
+  }
   if ((event.type==='road'&&typeof event.closed!=='boolean') ||
       (event.type==='vehicle'&&typeof event.broken!=='boolean') ||
       ((event.type==='stop'||event.type==='approval')&&typeof event.value!=='boolean')) {
@@ -186,15 +213,19 @@ export function dispatch(previous: State,event: Event): State {
       warehouse(s,event.site).stock[event.supply] = event.units
       log(s,'Inventory',`Counted ${event.units} ${event.supply.toLowerCase()} units at ${label(s,event.site)}.`)
       break
-    case 'request': {
-      const value = event.value
-      if (!s.sites.some(site=>site.id===value.site && (site.kind==='hospital'||site.kind==='camp')) ||
-        !supplies.includes(value.supply) || !validUnits(value.units) || !validUnits(value.people) || !validUrgency(value.urgency)) {
-        throw new Error('Choose a relief site, supply and urgency. Units and affected people must be whole numbers from 1 to 100,000.')
+    case 'request':
+    case 'request-batch': {
+      const values = event.type==='request' ? [event.value] : event.values
+      if (!Array.isArray(values)||values.length<1||values.length>12) throw new Error('Submit 1–12 supply lines.')
+      for (const value of values) {
+        if (!value || !s.sites.some(site=>site.id===value.site && (site.kind==='hospital'||site.kind==='camp')) ||
+          !supplies.includes(value.supply) || !validUnits(value.units) || !validUnits(value.people) || !validUrgency(value.urgency)) {
+          throw new Error('Choose a relief site, supply and urgency. Units and affected people must be whole numbers from 1 to 100,000.')
+        }
+        const {site,supply,units,people,urgency} = value
+        s.requests.push({id:'R'+String(s.nextRequest++).padStart(2,'0'),site,supply,units,people,urgency})
+        log(s,'Demand',`New relief request for ${label(s,site)} entered the queue.`)
       }
-      const {site,supply,units,people,urgency} = value
-      s.requests.push({id:'R'+String(s.nextRequest++).padStart(2,'0'),site,supply,units,people,urgency})
-      log(s,'Demand',`New relief request for ${label(s,site)} entered the queue.`)
       break
     }
     case 'priority':
@@ -205,6 +236,24 @@ export function dispatch(previous: State,event: Event): State {
       request(s,event.id).urgency = event.urgency
       log(s,'Demand',`${event.id} urgency updated to ${event.urgency}.`)
       break
+    case 'weather-assist':
+      if (typeof event.value!=='boolean') throw new Error('Choose a valid weather mode.')
+      s.weatherAssist=event.value
+      if (!event.value) delete s.observation
+      log(s,'Weather',event.value?'Regional weather assistance enabled.':'Regional weather assistance disabled.')
+      break
+    case 'observation':
+      if (!s.weatherAssist||!freshObservation(event.value)) throw new Error('A fresh regional model reading is required.')
+      s.observation={...event.value}
+      log(s,'Weather',`Open-Meteo reading ${event.value.observedAt}. ${regionalRisk(event.value).level}. No road status inferred.`)
+      break
+    case 'field-position':
+      vehicle(s,event.id)
+      if (!validPosition(event.value)||Date.parse(event.value.at)>Date.now()+300_000) throw new Error('GPS report is invalid.')
+      s.fieldPositions={...s.fieldPositions,[event.id]:{...event.value}}
+      log(s,'Fleet',`Field position reported for ${event.id}. Simulated route position retained.`)
+      s.audit=s.audit.slice(-auditLimit)
+      return s
     case 'approval':
       s.approval = event.value
       log(s,'Operator',event.value?'New dispatches require approval.':'New dispatches may proceed autonomously.')
@@ -224,6 +273,7 @@ export function dispatch(previous: State,event: Event): State {
       const m = mission(s,event.id)
       if (!open(m) || m.loaded) throw new Error('Only open missions before pickup can be released.')
       release(s,m,`${m.id} released by operator and returned to the request queue.`)
+      s.audit=s.audit.slice(-auditLimit)
       return s
     }
     case 'confirm': {
@@ -235,7 +285,7 @@ export function dispatch(previous: State,event: Event): State {
     }
     default: throw new Error('Unknown operation.')
   }
-  if (!s.stopped && (event.type==='priority'||event.type==='request')) {
+  if (!s.stopped && (event.type==='priority'||event.type==='request'||event.type==='request-batch')) {
     const pending = new Set(s.missions.filter(m=>m.status==='approval').map(m=>m.request))
     const candidates = s.requests.filter(r=>pending.has(r.id)||!s.missions.some(m=>m.request===r.id&&m.status!=='released'))
     const order = demand(candidates)
@@ -244,5 +294,6 @@ export function dispatch(previous: State,event: Event): State {
     }
   }
   replan(s,event.type)
+  s.audit=s.audit.slice(-auditLimit)
   return s
 }

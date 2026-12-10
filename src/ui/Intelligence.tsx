@@ -48,5 +48,5 @@ export function Reports({state}:{state:State}) {
     {current&&<p className="empty" role="status"><strong>Step {current.tick} · {current.agent}</strong> · {current.text}</p>}
   </section>
   {current?.mission&&<MapPanel state={state} replay={current.mission}/>}
-  <section className="panel"><header className="panel-head"><div><h2>Operational audit</h2><p>{state.audit.length} total events · latest 30 shown</p></div></header><Feed state={state} limit={30}/></section></div>
+  <section className="panel"><header className="panel-head"><div><h2>Operational audit</h2><p>{state.seq} total events · {state.audit.length} retained · latest 30 shown</p></div></header><Feed state={state} limit={30}/></section></div>
 }

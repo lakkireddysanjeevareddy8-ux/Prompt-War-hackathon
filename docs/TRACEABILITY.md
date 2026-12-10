@@ -1,0 +1,32 @@
+# PromptWars requirement traceability
+
+The rows below map the provided official brief and seven evaluation criteria to the frozen Phase 2 source. A simulated result is evidence of the workflow and its constraints. It does not establish field conditions or live emergency suitability.
+
+## Official problem statement
+
+| Requirement from the brief | Source and verification | Scope |
+|---|---|---|
+| Coordinate essential supply distribution during disasters | [Typed dispatch](../src/orchestrator.ts), [scenario](../src/seed.ts), [Command Centre](../src/ui/Dashboard.tsx). Orchestrator tests cover the request-to-delivery workflow. | Fictional Andhra Pradesh flood scenario. |
+| Monitor weather conditions | [Weather agent](../src/agents/weather.ts), [regional risk](../src/agents/fieldWeather.ts), [provider and cache](../server/integrations.ts), [display](../src/ui/Monitoring.tsx). A production request returned live Open-Meteo data. | Open-Meteo is regional model output. Five-minute refresh, 30-minute planning freshness, optional ETA padding. The deterministic simulator also runs offline. |
+| Monitor vehicle locations | [Fleet](../src/ui/Operations.tsx), [device GPS](../src/ui/FieldPosition.tsx), [position validation](../src/agents/fieldWeather.ts). Browser smoke used an emulated permission grant and fix. | Simulation tracks graph nodes. A real GPS fix requires consent and a supported device. One-time reports stay local and become stale after 15 minutes. |
+| Identify available supplies and allocate by urgency, stock and capacity | [Demand](../src/agents/demand.ts), [inventory](../src/agents/inventory.ts), [fleet selection](../src/agents/fleet.ts), [orchestrator](../src/orchestrator.ts). Tests cover shortages, capacity, reservation priority and duplicate assignments. | One request is fulfilled from one hub by one vehicle. Forecast uses modeled pickup rates. |
+| Determine routes that avoid hazards | [Routing](../src/agents/routing.ts), [Safety](../src/agents/safety.ts), [digital twin](../src/ui/MapPanel.tsx). Tests cover restricted links, alternate routes and unreachable sites. | Routes avoid restrictions in the seeded graph. Modeled weather never verifies a real road closure or route safety. |
+| Coordinate relief orders and deliveries autonomously with specialized agents | [Seven agents](../src/agents/), [typed events and shared state](../src/model.ts), [central coordination](../src/orchestrator.ts), [verification](../src/agents/verification.ts). Tests prove assignment, movement and controlled delivery confirmation. | Rule-based multi-agent decisions. Movement is step-driven and proof is an operator-entered receipt reference. |
+| Replan after disruption and explain decisions | [Orchestrator](../src/orchestrator.ts), [Mission Control](../src/ui/Missions.tsx). Tests cover closures, hub stock loss and breakdown reallocation or hold. | Initial allocation alternatives, active-route context and intervention reasons are visible. A loaded vehicle needs a compatible replacement at the same node or repair. |
+| Provide interactive simulation, replay and operational metrics | [Simulation Lab](../src/ui/Operations.tsx), [metrics](../src/ui/Dashboard.tsx), [audit and replay](../src/ui/Intelligence.tsx). Browser smoke advanced and confirmed a mission, then replayed it. | Replay uses retained historical route events against the current road network. The latest 400 audit events are retained. |
+| Support human override, approval and emergency stop | [Top-level controls](../src/main.tsx), [mission actions](../src/ui/Missions.tsx), [dispatch rules](../src/orchestrator.ts). Tests and browser smoke cover pause/resume and approval. | Pre-pickup missions can return to the queue. The controls act on the local scenario. |
+| Distinguish live, unavailable and simulated sources, and remain usable offline | [Monitor](../src/ui/Monitoring.tsx), [frontend fallbacks](../src/services/monitoring.ts), [map](../src/ui/MapPanel.tsx), [persistence](../src/services/storage.ts). The credential-free production smoke exercised all fallback endpoints. | Browser-local state and built-in schematic map. A static host can serve the demo with manual intake and local briefs. |
+| Provide AI-assisted natural-language intake | [Gemini endpoint](../server/intake.ts), [schema](../shared/intake.ts), [review](../src/ui/RequestIntake.tsx), [batch dispatch](../src/orchestrator.ts). Tests and browser smoke validate structured mock replies and operator confirmation. | Live request reached Google and received `403 PERMISSION_DENIED` / `CONSUMER_SUSPENDED`. No successful live Gemini generation is claimed. |
+| Cover the nine operational modules and responsive interaction | [Navigation](../src/main.tsx) links Command Centre, Operational Map, Swarm Intelligence, Fleet, Warehouses, Relief Requests, Mission Control, Simulation Lab, Intelligence & Audit. | All nine views were scanned with axe. Desktop/mobile browser smoke exercised the main paths. |
+
+## Seven official evaluation parameters
+
+| Parameter | Evidence and outstanding limits |
+|---|---|
+| Code Quality | Strict TypeScript, typed events, independent agents, validation at API/storage/dispatch boundaries. Lint and type checks passed. |
+| Security | Server-only credential, bounded JSON intake, input schema, same-origin browser checks, provider cooldown and timeouts. Pattern/exact-configured-key scan found no matches in submission files or branch-reachable history. A previously rejected credential remains in the local reflog only. |
+| Efficiency | Per-event route memoization, cached weather, async chart split, 400-event audit limit. Planning clones mutable state and is designed for the small scenario graph. |
+| Testing | 35 Vitest tests passed and 0 failed, including the 21 original tests. Browser smoke includes mocked provider results. Production weather and no-key fallback were independently exercised. |
+| Accessibility | Zero automated axe findings in the nine tested views. Mobile drawer focus, Escape, desktop navigation and reduced-motion behavior were exercised. This was a targeted audit. |
+| Problem Statement Alignment | The allocation and replanning path is implemented and exercised. Road, stock and incident truth are simulation data. Live regional weather and optional device reports are labeled separately. |
+| Google Services | Google Maps location handoff, Gemini server integration and Cloud Run packaging. Credentialed Gemini success and an actual Cloud Run deployment remain unverified. |

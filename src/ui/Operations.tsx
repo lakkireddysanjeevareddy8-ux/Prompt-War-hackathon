@@ -5,19 +5,28 @@ import { reserved } from '../agents/inventory'
 import { demand, score } from '../agents/demand'
 import { environment } from '../orchestrator'
 import { siteName, status, type Send } from './Missions'
+import { RequestIntake } from './RequestIntake'
+import { FieldPosition } from './FieldPosition'
+import { forecast } from '../agents/forecast'
 
 export function Fleet({state,send}:{state:State;send:Send}) {
-  return <section className="panel"><header className="panel-head"><div><h2><Truck size={17}/> Response fleet</h2><p>Vehicle positions update at each simulation step.</p></div></header>
+  return <section className="panel"><header className="panel-head"><div><h2><Truck size={17}/> Response fleet</h2><p>Simulated positions follow the scenario. A GPS report is a separate one-time device reading.</p></div></header>
     {state.vehicles.map(v=>{
       const m=state.missions.find(m=>open(m)&&m.vehicle===v.id)
       return <article className="data-row" key={v.id}><div><strong>{v.name}</strong><small>{v.id} · {siteName(state,v.site)} · {v.capacity} units</small></div><span className={`pill ${v.broken?'red':m?'amber':'teal'}`}>{v.broken?'Out of service':m?m.id:'Available'}</span>
-        <button className="secondary" onClick={()=>send({type:'vehicle',id:v.id,broken:!v.broken})}>{v.broken?'Restore vehicle':'Simulate breakdown'}</button></article>
+        <button className="secondary" onClick={()=>send({type:'vehicle',id:v.id,broken:!v.broken})}>{v.broken?'Restore vehicle':'Simulate breakdown'}</button><FieldPosition state={state} id={v.id} send={send}/></article>
     })}
   </section>
 }
 export function Inventory({state,send}:{state:State;send:Send}) {
-  return <div className="split">{state.warehouses.map(w=><section className="panel" key={w.site}><header className="panel-head"><div><h2><Package size={17}/> {siteName(state,w.site)}</h2><p>On-hand counts and mission reservations</p></div></header>
+  return <div className="stack"><div className="split">{state.warehouses.map(w=><section className="panel" key={w.site}><header className="panel-head"><div><h2><Package size={17}/> {siteName(state,w.site)}</h2><p>On-hand counts and mission reservations</p></div></header>
     {supplies.map(supply=><StockRow key={supply} site={w.site} supply={supply} state={state} send={send}/>)}</section>)}</div>
+    <section className="panel"><header className="panel-head"><div><h2>Supply depletion forecast</h2><p>Scenario estimate using unreserved stock, uncovered requests and average units picked up per simulation step.</p></div></header>
+    {forecast(state).map(row=><div className="data-row" key={row.supply}><div><strong>{row.supply}</strong><small>{row.available} unreserved · {row.pending} pending · {row.rate.toFixed(1)} units per step</small>
+      <small>{row.steps===undefined?'No consumption history yet':`Estimated runway after pending demand: ${row.steps.toFixed(1)} simulation steps`}</small></div>
+      {row.replenishment>0&&<span className="pill amber">Recommend replenishing {row.replenishment} units</span>}</div>)}
+    <p className="empty">Recommendation assumes no new arrivals and a three-step buffer at the historical average. It creates no automatic replenishment mission.</p></section>
+  </div>
 }
 function StockRow({site,supply,state,send}:{site:string;supply:Supply;state:State;send:Send}) {
   const stock=state.warehouses.find(w=>w.site===site)!.stock[supply]
@@ -30,7 +39,7 @@ function StockRow({site,supply,state,send}:{site:string;supply:Supply;state:Stat
 }
 const urgency = {1:'Standard',2:'High',3:'Critical'}
 export function Requests({state,send}:{state:State;send:Send}) {
-  return <div className="request-layout"><section className="panel"><header className="panel-head"><div><h2>Relief queue</h2><p>Ranked by urgency and affected population</p></div></header>
+  return <div className="stack"><RequestIntake state={state} send={send}/><div className="request-layout"><section className="panel"><header className="panel-head"><div><h2>Relief queue</h2><p>Ranked by urgency and affected population</p></div></header>
     {demand(state.requests).map(r=>{
       const m=state.missions.find(m=>m.request===r.id&&m.status!=='released')
       return <article className="data-row" key={r.id}><div><strong>{siteName(state,r.site)}</strong><small>{r.id} · {r.units} {r.supply.toLowerCase()} · {r.people} people · score {score(r)}</small><small className={r.reason?'amber':''}>{m?status[m.status]:r.reason??'Queued'}</small></div>
@@ -50,7 +59,7 @@ export function Requests({state,send}:{state:State;send:Send}) {
       <label>Urgency<select name="urgency">{Object.entries(urgency).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
       <button className="primary">Submit request</button>
     </form>
-  </section></div>
+  </section></div></div>
 }
 export function Simulation({state,send,reset}:{state:State;send:Send;reset:()=>void}) {
   const [rain,setRain]=useState('')

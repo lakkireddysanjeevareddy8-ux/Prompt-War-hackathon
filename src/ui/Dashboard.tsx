@@ -6,7 +6,7 @@ import { reserved } from '../agents/inventory'
 import { MapPanel } from './MapPanel'
 import { MissionList, type Send } from './Missions'
 import { Feed } from './Intelligence'
-import { LiveWeather } from './Monitoring'
+import { LiveWeather, type useWeather } from './Monitoring'
 const SupplyPlot=lazy(()=>import('./SupplyPlot'))
 
 export function Metrics({state}:{state:State}) {
@@ -32,7 +32,7 @@ function SupplyChart({state}:{state:State}) {
     <div className="chart-key">{data.map(item=><span key={item.supply}>{item.supply} <strong>{item.Available}</strong> free · {item.Reserved} held</span>)}</div>
   </section>
 }
-export function Dashboard({state,send,onIntelligence,onSimulation}:{state:State;send:Send;onIntelligence:()=>void;onSimulation:()=>void}) {
+export function Dashboard({state,send,onIntelligence,onSimulation,weather}:{state:State;send:Send;onIntelligence:()=>void;onSimulation:()=>void;weather:ReturnType<typeof useWeather>}) {
   return <div className="stack">
     <Metrics state={state}/>
     <div className="command-grid"><MapPanel state={state}/><aside className="stack command-aside">
@@ -44,6 +44,6 @@ export function Dashboard({state,send,onIntelligence,onSimulation}:{state:State;
         <Feed state={state} limit={4}/><button className="text-btn" onClick={onIntelligence}>View decision log <ArrowUpRight size={14}/></button>
       </section>
     </aside></div>
-    <div className="command-grid"><MissionList state={state} send={send} compact/><div className="stack"><SupplyChart state={state}/><LiveWeather/></div></div>
+    <div className="command-grid"><MissionList state={state} send={send} compact/><div className="stack"><SupplyChart state={state}/><LiveWeather monitor={weather} state={state} send={send}/></div></div>
   </div>
 }

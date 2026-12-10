@@ -25,9 +25,10 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 1. Open **Command Centre** to inspect the road network, active assignments, supply availability and agent activity.
 2. Open **Simulation Lab** and apply the **Budameru flood** preset. The rainfall threshold closes the crossing, and Routing records the alternative path and estimated time. Reopen it by lowering rainfall.
 3. Use **Fleet Management** to take a vehicle out of service or **Warehouses** to reconcile stock. Read the resulting assignment, hold or intervention reason in **Swarm Intelligence** and **Relief Requests**.
-4. In **Mission Control**, advance the simulation one road segment at a time. A mission reaching its destination can be confirmed with a receipt reference. Audit records the receipt and delivered metrics update.
-5. Turn on **Require dispatch approval** before submitting new demand. New assignments wait for approval. **Emergency stop** pauses new assignments and vehicle movement. Mission Control can return a pre-pickup assignment to the queue.
-6. Use **Intelligence & Audit** to generate an incident briefing, select a mission, step through its historical route snapshots against the current network, and export the audit log. To repeat an evaluation, reset the scenario in **Simulation Lab**.
+4. In **Relief Requests**, use **Emergency request intake** to extract an incident report with Gemini or enter it manually. Review the location, population, urgency, reported risks and all supply lines, then confirm. The selected simulation destination and included lines reach the orchestrator in one atomic batch. Unsupported supplies require an explicit category or exclusion.
+5. In **Mission Control**, advance the simulation one road segment at a time. A mission reaching its destination can be confirmed with a receipt reference. Audit records the receipt and delivered metrics update.
+6. Turn on **Require dispatch approval** before submitting new demand. New assignments wait for approval. **Emergency stop** pauses new assignments and vehicle movement. Mission Control can return a pre-pickup assignment to the queue.
+7. Use **Intelligence & Audit** to generate an incident briefing, select a mission, step through its historical route snapshots against the current network, and export the audit log. To repeat an evaluation, reset the scenario in **Simulation Lab**.
 
 ## Architecture and algorithms
 
@@ -36,7 +37,9 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 - Demand orders requests by urgency tier and an affected-population modifier. Inventory subtracts outstanding reservations from on-hand stock. Fleet filters by capacity, availability and assignment uniqueness. Dispatch selects the lowest estimated total travel time over feasible vehicle and warehouse pairs.
 - Routing uses Dijkstra's algorithm over an undirected weighted graph. Weather identifies threshold-exposed roads and applies a travel-time factor. Safety excludes operator-closed and flooded roads from choices. The algorithm evaluates both the deadhead leg to the pickup hub and the delivery leg.
 - An uncollected assignment can be released and recalculated. Loaded inventory is debited once. If a vehicle breaks down while loaded, cargo transfers only when an eligible replacement is already at its location. Otherwise the mission holds until recovery or repair. An arrived vehicle retains its cargo and assignment until receipt confirmation.
-- The local storage adapter uses versioned snapshots and validates the stored topology, references, assignments and audit before restoring. Sessions continue in memory if persistence fails.
+- The local storage adapter uses versioned snapshots and validates the stored topology, references, assignments and audit before restoring. It retains the latest 400 events and preserves their sequence numbers. Older snapshots retain their original request and mission data. Replay covers the retained events. Sessions continue in memory if persistence fails.
+- Mission explanations use the actual allocation score, available stock, vehicle capacity, route ETA and rejected candidates recorded at planning time. Mission Control also shows the current route, restrictions context and operator action.
+- **Warehouses** estimates depletion using unreserved stock, uncovered demand and average pickups per simulation step. Recommendations target a three-step buffer and are advisory. **Fleet Management** supports one-shot browser GPS with explicit permission on localhost or HTTPS. Coordinates remain in browser storage and are separate from simulated positions. Reports become stale after 15 minutes.
 - The offline network, routes and hazard overlays are rendered with Leaflet. Online OpenStreetMap tiles are optional. **Inspect site → View area in Google Maps** hands off the selected coordinates to the official [Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) interface. It requires no key or billing account. The handoff opens location context and sends no mission or receipt data.
 - The dependency-free Node production server keeps provider integrations server side. It validates briefing inputs, applies bounded timeouts and concurrency, caches readings and successful briefings, and serves the built SPA with security headers.
 - Controls have accessible names, visible focus, programmatic status/error announcements and keyboard alternatives for map marker inspection. Route health and chart data also appear as text. The layout responds to narrow screens and respects reduced-motion preferences.
@@ -55,9 +58,61 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 
 ## Google services and live weather
 
-- **Gemini API** generates an advisory incident briefing from aggregate simulation counts only. Configure `GEMINI_API_KEY` in a local untracked `.env` or inject it as a Cloud Run secret. `GEMINI_MODEL` can override the default `gemini-2.5-flash-lite`. Missing keys, provider errors and throttling produce a labeled deterministic summary. The advisory cannot modify dispatch. The gateway allows one upstream request per 15 seconds per instance and caches a successful repeated query for one minute. Keep the key unset if you want to run the public demo without quota use. [Gemini API reference](https://ai.google.dev/api/generate-content)
+- **Gemini API** generates an advisory incident briefing from aggregate simulation counts only. Configure `GEMINI_API_KEY` in a local untracked `.env` or inject it as a Cloud Run secret. `GEMINI_MODEL` can override the default `gemini-2.5-flash-lite`. Missing keys, provider errors and throttling produce a labeled deterministic summary. The advisory cannot modify dispatch. The intake endpoint also uses Gemini to extract a strict, validated draft. A failed extraction opens manual review. Report text is sent to Google only when the operator selects extraction, and the server does not log or store the report. Keep personal and sensitive field information out of reports. The gateway allows one upstream request per 15 seconds per instance and caches a successful repeated query for one minute. Keep the key unset if you want to run the public demo without quota use. [Gemini API reference](https://ai.google.dev/api/generate-content)
 - **Google Maps** opens the inspected site's coordinates for regional context. **Google Cloud Run** can host the container and APIs together.
-- **Open-Meteo** supplies a current regional model reading with temperature, precipitation and wind. The dashboard refreshes every five minutes. The server labels a cached result on outage and shows Unavailable if no recent reading exists. Live readings do not change simulated road conditions. [Open-Meteo API documentation](https://open-meteo.com/en/docs)
+- **Open-Meteo** supplies a current regional model reading with temperature, precipitation and wind. The dashboard refreshes every five minutes. The server labels a cached result on outage and shows Unavailable if no recent reading exists. Optional **Assist planning with live regional weather** applies conservative ETA padding based on regional precipitation, wind and weather code. Readings older than 30 minutes are not used. A model reading cannot mark a road open or closed. Scenario thresholds and operator road reports determine restrictions. [Open-Meteo API documentation](https://open-meteo.com/en/docs)
+
+## Verified submission results
+
+| Verification | Result |
+|---|---|
+| `npm run lint` and `npm run check` | Passed |
+| `npm test` | 35 passed, 0 failed across four files. All 21 original tests retained. |
+| `npm run build` | Passed. Vite emitted non-blocking warnings about Framer Motion's `use client` directives. |
+| Desktop/mobile smoke and axe | Passed with test-provider Gemini and GPS data. Zero automated violations across the nine views tested. |
+| Credential-free production API | `/healthz` returned 200. In an offline fixture, weather reported unavailable, briefing used the deterministic fallback and intake opened manual review. Zero Gemini calls were attempted. |
+| Static-host browser smoke | Passed with API endpoints returning 404. Manual intake, simulated movement and local briefing remained usable. |
+| Live providers | A separate production request returned live Open-Meteo data. Gemini reached Google, which returned `403 PERMISSION_DENIED` with reason `CONSUMER_SUSPENDED`. Successful Gemini generation was verified only against mocked provider output. |
+| Git and credentials | One local and one remote branch, both named `main`. Submission source is under 0.4 MB. A credential scan found no matches in submission files or branch-reachable history. The first rejected push contained a credential in an amended commit that remains in the local reflog only. Rotate it if it is still active. |
+| Hosting | The Node production server and health endpoint passed locally, including a custom `PORT`. Docker and Cloud Run configuration were reviewed. Container execution and hosted deployment remain unverified. |
+
+- [Problem-statement traceability matrix and seven-parameter checklist](docs/TRACEABILITY.md)
+- [Four-minute evaluator demonstration](docs/EVALUATOR-DEMO.md)
+
+## PromptWars evaluation checklist
+
+| Parameter | Evidence and scope |
+|---|---|
+| Code Quality | Strict TypeScript, independent deterministic agents, typed events and validation at the API and dispatch boundaries. |
+| Security | Server-only credentials, same-origin browser request protection, bounded JSON request bodies, timeout and cooldown. A public instance has a shared per-endpoint budget and should use provider quotas. |
+| Efficiency | Per-replan route memoization, split chart bundle, cached weather, bounded audit history and shallow reuse of immutable audit entries. |
+| Testing | Run lint, type checks, Vitest and the production build. Tests cover routing, reservations, breakdowns, structured output rejection, batch atomicity, live weather isolation, GPS and forecasts. |
+| Accessibility | Keyboard navigation, labeled review controls, focus restoration and reduced-motion support. Run browser accessibility scans across all nine views before release. |
+| Problem Statement Alignment | Simulated dispatch uses real allocation and routing computations. Gemini extracts input and generates briefings. Regional weather is timestamped and optional, and closures require scenario evidence or operator action. |
+| Google Services | Gemini GenerateContent, Google Maps location links and a Cloud Run-ready server and Dockerfile. Enable an authorized Gemini project for credentialed end-to-end testing. |
+
+## Vercel and Supabase
+
+For a credential-free public demo, import the GitHub repository into Vercel after the approved push. Use the **Vite** preset, **Node.js 24**, `npm ci` to install, `npm run build` to build and `dist` as the output directory. The UI navigates inside one page. Static hosting supports simulated dispatch, the offline map, manual intake, deterministic briefings and browser-local persistence. Live weather, live Gemini and HTTP health checks are available from the separate Node backend. To retain those APIs behind a Vercel frontend in a later deployment, proxy `/api/:path*` to the HTTPS Node backend with a same-origin Vercel rewrite. [Vercel Vite documentation](https://vercel.com/docs/frameworks/frontend/vite) · [External rewrites](https://vercel.com/docs/routing/rewrites)
+
+Supabase is outside the frozen submission. There are no Supabase dependencies, database migrations, authentication flows or environment variables to configure. Scenario state is browser-local and can differ across browsers or origins.
+
+## GitHub submission commands
+
+Run from the repository root only after approving the Phase 2 push. The current remote is `origin` and the existing branch is `main`.
+
+```powershell
+git status --short --branch
+git check-ignore -- .env
+git add -- README.md docs server shared src
+git diff --cached --check
+git diff --cached --stat
+git commit -m "Prepare RESQ SWARM Phase 2 competition submission"
+git push -u origin main
+git ls-remote origin refs/heads/main
+```
+
+The submission uses the existing GitHub repository and its initial commit. Use a normal fast-forward push. Keep the local `.env` out of the staged file list.
 
 ## Container and Cloud Run
 
@@ -67,16 +122,30 @@ docker run --rm -p 8080:8080 resq-swarm
 curl http://localhost:8080/healthz
 ```
 
-Cloud Run injects `PORT`; the production server listens on `0.0.0.0`. The image runs as a non-root user using a Node 24 runtime, with a runtime-independent `GET /healthz` endpoint for HTTP probes. From an authenticated Google Cloud project, the following example deploys the current directory as a public demo with a bounded maximum instance count. For advisory Gemini, prepare a Secret Manager entry and grant the runtime service account access before attaching the secret. [Cloud Run container contract](https://docs.cloud.google.com/run/docs/container-contract)
+Cloud Run injects `PORT`, and the production server listens on `0.0.0.0`. The Dockerfile uses Node 24, builds the app in one stage and runs the server as a non-root user in the final stage. Cloud Run source deployment uses the Dockerfile. Both deployment ignore files exclude `.env`, and neither runtime requires a credential for the core demo. The HTTP startup probe checks `/healthz` independently of external providers. [Cloud Run source deployment](https://docs.cloud.google.com/run/docs/deploying-source-code) · [Container contract](https://docs.cloud.google.com/run/docs/container-contract)
 
-```sh
-gcloud run deploy resq-swarm --source . --region asia-south1 --allow-unauthenticated --max-instances 1
-# Optional, after creating the secret and granting the runtime service account access
-gcloud run services update resq-swarm --region asia-south1 --set-secrets GEMINI_API_KEY=resq-gemini-key:1
+After authorizing deployment, use a billing-enabled project with permission to deploy a public Cloud Run service and build its image. Replace `your-project-id` before running these PowerShell commands.
+
+```powershell
+$project = 'your-project-id'
+$region = 'asia-south1'
+gcloud auth login
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com --project $project
+gcloud run deploy resq-swarm --source . --project $project --region $region --port 8080 --allow-unauthenticated --max-instances 1 "--startup-probe=httpGet.path=/healthz,httpGet.port=8080,initialDelaySeconds=0,periodSeconds=5,timeoutSeconds=2,failureThreshold=6"
+$url = gcloud run services describe resq-swarm --project $project --region $region --format='value(status.url)'
+Invoke-RestMethod "$url/healthz"
+Invoke-RestMethod "$url/api/weather"
+Invoke-RestMethod "$url/api/briefing?open=4&held=1&delivered=2&restricted=1&stopped=0"
 ```
 
-In the Cloud Run console, configure an HTTP startup probe with path `/healthz` and port `8080` if desired. The image and local app use an ephemeral backend cache. Simulation state lives in the operator's browser.
+Leave Gemini disabled for the public demo. If a future review authorizes enabling it, first create a secret named `resq-gemini-key` with an active credential and grant the service runtime identity `roles/secretmanager.secretAccessor` on that secret. Then attach the selected secret version. [Cloud Run secret configuration](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+
+```powershell
+gcloud run services update resq-swarm --project $project --region $region --update-secrets='GEMINI_API_KEY=resq-gemini-key:1'
+```
+
+The server cache is ephemeral. Simulation state lives in the operator's browser.
 
 ## Scope
 
-All requests, facility placements, fleet positions, rainfall and graph links are simulation fixtures. Geographic map imagery is separate from the simulated routing layer. Do not use the routes for real emergency navigation. Live regional model readings are available when Open-Meteo responds. Live GPS remains unavailable. The dispatch engine uses deterministic specialized agents and local state. Core workflows continue without the backend, external credentials, authentication or a cross-device database. One allocation fulfills one request from one hub with one vehicle. Delivery receipts are operator-entered references, and the audit is local and editable by browser users. For offline use, load the app shell from a local server or while connected first.
+All requests, facility placements, fleet positions, rainfall and graph links are simulation fixtures. Geographic map imagery is separate from the simulated routing layer. Do not use the routes for real emergency navigation. Live regional model readings are available when Open-Meteo responds. Field GPS is available as an optional one-time browser report. Continuous tracking and real-world routing are outside the simulation. The dispatch engine uses deterministic specialized agents and local state. Core workflows continue without the backend, external credentials, authentication or a cross-device database. One allocation fulfills one request from one hub with one vehicle. Delivery receipts are operator-entered references, and the audit is local and editable by browser users. For offline use, load the app shell from a local server or while connected first.

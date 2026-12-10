@@ -8,6 +8,7 @@ import { MapPanel } from './ui/MapPanel'
 import { MissionList } from './ui/Missions'
 import { Fleet, Inventory, Requests, Simulation } from './ui/Operations'
 import { Intelligence, Reports } from './ui/Intelligence'
+import { useWeather } from './ui/Monitoring'
 import './style.css'
 
 const views=[
@@ -31,6 +32,7 @@ function App() {
   const closeButton=useRef<HTMLButtonElement>(null)
   const focusAfterMenu=useRef<'title'|'toggle'|undefined>(undefined)
   const {state,send,reset,error,warning}=useOperations()
+  const weather=useWeather(state,send)
   const reduced=useReducedMotion()
   const item=views.find(v=>v.id===view)!
   function navigate(next:View) {
@@ -47,11 +49,18 @@ function App() {
     setMobile(false)
   }
   useEffect(()=>{
-    const frame=requestAnimationFrame(()=>{
-      if (mobile) {
-        closeButton.current?.focus()
-        return
+    if (mobile) {
+      // The browser can clear focus after the workspace becomes inert.
+      // Retry once after layout without interrupting any focus inside the drawer.
+      const focusDrawer=()=>{
+        const button=closeButton.current
+        if (button&&!button.parentElement?.contains(document.activeElement)) button.focus()
       }
+      const frame=requestAnimationFrame(focusDrawer)
+      const fallback=window.setTimeout(focusDrawer,80)
+      return ()=>{cancelAnimationFrame(frame);window.clearTimeout(fallback)}
+    }
+    const frame=requestAnimationFrame(()=>{
       if (focusAfterMenu.current==='title') title.current?.focus()
       if (focusAfterMenu.current==='toggle') menuButton.current?.focus()
       focusAfterMenu.current=undefined
@@ -65,7 +74,7 @@ function App() {
     return ()=>desktop.removeEventListener('change',closeOnResize)
   },[])
   const pages={
-    command:<Dashboard state={state} send={send} onIntelligence={()=>navigate('swarm')} onSimulation={()=>navigate('simulation')}/>,
+    command:<Dashboard state={state} send={send} weather={weather} onIntelligence={()=>navigate('swarm')} onSimulation={()=>navigate('simulation')}/>,
     map:<MapPanel state={state}/>,
     swarm:<Intelligence state={state}/>,
     fleet:<Fleet state={state} send={send}/>,
@@ -101,7 +110,7 @@ function App() {
         {error&&<p className="banner red" role="alert">{error}</p>}
         {warning&&<p className="banner amber" role="status">{warning}</p>}
         <motion.div key={view} initial={reduced?false:{opacity:0,y:5}} animate={{opacity:1,y:0}} transition={{duration:reduced?0:.16}}>{pages[view]}</motion.div>
-        <footer><span>Every Second. Every Resource. Every Life.</span><span>Fictional incident · Live regional weather shown separately · GPS unavailable</span></footer>
+        <footer><span>Every Second. Every Resource. Every Life.</span><span>Fictional incident · Regional weather and device location labeled separately</span></footer>
       </main>
     </div>
   </div>
