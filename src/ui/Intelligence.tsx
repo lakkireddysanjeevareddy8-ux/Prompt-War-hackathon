@@ -68,11 +68,13 @@ export function Reports({state}:{state:State}) {
   const [selected,setSelected]=useState('')
   const [index,setIndex]=useState(0)
   const entries=state.audit.filter(e=>e.mission?.id===selected)
-  const current=entries[index]
+  const position=Math.min(index,Math.max(0,entries.length-1))
+  const current=entries[position]
   return <div className="stack"><BriefingPanel counts={{open:state.missions.filter(open).length,held:state.missions.filter(m=>m.status==='held').length,delivered:state.missions.filter(m=>m.status==='delivered').length,restricted:environment(state).excluded.size,stopped:state.stopped}}/><section className="panel"><header className="panel-head"><div><h2>Mission replay</h2><p>Step through historical routes and decisions against the current network.</p></div><button className="secondary" onClick={()=>exportAudit(state)}><Download size={15}/> Export audit</button></header>
     <div className="replay-controls"><label>Mission<select aria-label="Mission" value={selected} onChange={event=>{setSelected(event.target.value);setIndex(0)}}><option value="">Select a mission</option>{state.missions.map(m=><option key={m.id}>{m.id}</option>)}</select></label>
-    {current&&<div className="row-actions" role="group" aria-label="Replay controls"><button className="icon-btn" aria-label="Previous decision" disabled={!index} onClick={()=>setIndex(index-1)}><ArrowLeft size={16}/></button><span>{index+1} / {entries.length}</span><button className="icon-btn" aria-label="Next decision" disabled={index+1>=entries.length} onClick={()=>setIndex(index+1)}><ArrowRight size={16}/></button></div>}</div>
+    {current&&<div className="row-actions" role="group" aria-label="Replay controls"><button className="icon-btn" aria-label="Previous decision" disabled={!position} onClick={()=>setIndex(position-1)}><ArrowLeft size={16}/></button><span>{position+1} / {entries.length}</span><button className="icon-btn" aria-label="Next decision" disabled={position+1>=entries.length} onClick={()=>setIndex(position+1)}><ArrowRight size={16}/></button></div>}</div>
     {current&&<p className="empty" role="status"><strong>Step {current.tick} · {current.agent}</strong> · {current.text}</p>}
+    {selected&&!current&&<p className="empty" role="status">No retained events for the selected mission.</p>}
   </section>
   {current?.mission&&<MapPanel state={state} replay={current.mission}/>}
   <section className="panel"><header className="panel-head"><div><h2>Operational audit</h2><p>{state.seq} total events · {state.audit.length} retained · latest 30 shown</p></div></header><Feed state={state} limit={30}/></section></div>

@@ -1,4 +1,5 @@
 import { intakeSchema, validateIntake, type IntakeResult } from '../shared/intake.ts'
+import { completedGeminiText } from './geminiResponse.ts'
 export function createIntake(fetcher:typeof fetch,key:string|undefined,model:string,now=Date.now) {
   let busy=false
   let retryAt=0
@@ -24,11 +25,8 @@ export function createIntake(fetcher:typeof fetch,key:string|undefined,model:str
       if (response.status===401 || response.status===403) return {source:'manual',reason:'permission'}
       if (response.status===404 || response.status===400) return {source:'manual',reason:'model'}
       if (!response.ok) return {source:'manual',reason:'provider'}
-      const body: {candidates?: {finishReason?:string;content?: {parts?: {text?:unknown;thought?:boolean}[]}}[]} = await response.json()
-      const first=body.candidates?.[0]
-      if (first?.finishReason!=='STOP') return {source:'manual',reason:'invalid-output'}
-      const answer=first.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join('')
-      if (!answer || answer.length>16_384) return {source:'manual',reason:'invalid-output'}
+      const answer=await completedGeminiText(response,16_384,'')
+      if (!answer) return {source:'manual',reason:'invalid-output'}
       try {
         const draft=validateIntake(JSON.parse(answer))
         return draft ? {source:'gemini',draft} : {source:'manual',reason:'invalid-output'}

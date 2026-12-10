@@ -17,4 +17,4 @@ For a shorter demo, show why a request remains queued when suitable stock, vehic
 
 ## What to tell the evaluator
 
-Dispatch decisions come from deterministic specialized agents. Gemini extracts draft requests and can generate advisory briefings. Test doubles validated Gemini result handling, and the real configured provider currently returns a permission error. Open-Meteo supplies regional model weather when reachable. Vehicle movement, facility stock, road hazards and delivery events are simulated.
+Dispatch decisions come from deterministic specialized agents. Gemini extracts draft requests and can generate advisory briefings. The public demo has returned live Gemini results. Provider failures switch the intake to manual review and the briefing to a labeled deterministic summary. Open-Meteo supplies regional model weather when reachable. Vehicle movement, facility stock, road hazards and delivery events are simulated.

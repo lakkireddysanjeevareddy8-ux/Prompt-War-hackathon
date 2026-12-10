@@ -1,4 +1,5 @@
 import { deterministicBriefing, type Counts, type Briefing } from '../shared/briefing.ts'
+import { completedGeminiText } from './geminiResponse.ts'
 export type WeatherReading = { source: 'live' | 'stale'; observedAt: string; temperature: number; rain: number; wind: number; code?: number }
 export type WeatherResult = WeatherReading | { source: 'unavailable' }
 type Fetch = typeof fetch
@@ -15,6 +16,7 @@ export function resolveGeminiModel(value?:string) {
 const counts = ['open','held','delivered','restricted'] as const
 export const briefingQueryKeys = [...counts,'stopped'] as const
 export function parseCounts(query: URLSearchParams): Counts | undefined {
+  if (query.size!==briefingQueryKeys.length || briefingQueryKeys.some(key=>query.getAll(key).length!==1)) return
   const values = counts.map(key=>query.get(key))
   const stopped = query.get('stopped')
   if (!values.every(value=>value!==null && /^\d{1,5}$/.test(value)) || (stopped!=='0' && stopped!=='1')) return
@@ -42,9 +44,8 @@ export function createGemini(fetcher: Fetch, key: string | undefined, model: str
           }),
         })
         if (!response.ok) return deterministicBriefing(data)
-        const body: {candidates?: {content?: {parts?: {text?: unknown; thought?: boolean}[]}}[]} = await response.json()
-        const answer=body.candidates?.[0]?.content?.parts?.filter(p=>!p.thought&&typeof p.text==='string').map(p=>p.text).join(' ').trim()
-        if (!answer || answer.length>900) return deterministicBriefing(data)
+        const answer=await completedGeminiText(response,900,' ')
+        if (!answer) return deterministicBriefing(data)
         const result: Briefing = {source:'gemini',text:answer}
         last = {fingerprint,result,expires:now()+60_000}
         return result

@@ -1,6 +1,6 @@
 # PromptWars requirement traceability
 
-The rows below map the provided official brief and seven evaluation criteria to the frozen Phase 2 source. A simulated result is evidence of the workflow and its constraints. It does not establish field conditions or live emergency suitability.
+The rows below map the provided official brief and seven evaluation criteria to the current implementation. A simulated result is evidence of the workflow and its constraints. It does not establish field conditions or live emergency suitability.
 
 ## Official problem statement
 
@@ -16,7 +16,7 @@ The rows below map the provided official brief and seven evaluation criteria to 
 | Provide interactive simulation, replay and operational metrics | [Simulation Lab](../src/ui/Operations.tsx), [metrics](../src/ui/Dashboard.tsx), [audit and replay](../src/ui/Intelligence.tsx). Browser smoke advanced and confirmed a mission, then replayed it. | Replay uses retained historical route events against the current road network. The latest 400 audit events are retained. |
 | Support human override, approval and emergency stop | [Top-level controls](../src/main.tsx), [mission actions](../src/ui/Missions.tsx), [dispatch rules](../src/orchestrator.ts). Tests and browser smoke cover pause/resume and approval. | Pre-pickup missions can return to the queue. The controls act on the local scenario. |
 | Distinguish live, unavailable and simulated sources, and remain usable offline | [Monitor](../src/ui/Monitoring.tsx), [frontend fallbacks](../src/services/monitoring.ts), [map](../src/ui/MapPanel.tsx), [persistence](../src/services/storage.ts). The credential-free production smoke exercised all fallback endpoints. | Browser-local state and built-in schematic map. A static host can serve the demo with manual intake and local briefs. |
-| Provide AI-assisted natural-language intake | [Gemini endpoint](../server/intake.ts), [schema](../shared/intake.ts), [review](../src/ui/RequestIntake.tsx), [batch dispatch](../src/orchestrator.ts). Tests and browser smoke validate structured mock replies and operator confirmation. | Live request reached Google and received `403 PERMISSION_DENIED` / `CONSUMER_SUSPENDED`. No successful live Gemini generation is claimed. |
+| Provide AI-assisted natural-language intake | [Gemini endpoint](../server/intake.ts), [schema](../shared/intake.ts), [review](../src/ui/RequestIntake.tsx), [batch dispatch](../src/orchestrator.ts). Tests and browser smoke validate structured mock replies and operator confirmation. | The public demo returned `source: gemini` for a valid fictional report. The browser created zero requests before approval and allocated both confirmed supply lines afterward. |
 | Cover the nine operational modules and responsive interaction | [Navigation](../src/main.tsx) links Command Centre, Operational Map, Swarm Intelligence, Fleet, Warehouses, Relief Requests, Mission Control, Simulation Lab, Intelligence & Audit. | All nine views were scanned with axe. Desktop/mobile browser smoke exercised the main paths. |
 
 ## Seven official evaluation parameters
@@ -26,7 +26,7 @@ The rows below map the provided official brief and seven evaluation criteria to 
 | Code Quality | Strict TypeScript, typed events, independent agents, validation at API/storage/dispatch boundaries. Lint and type checks passed. |
 | Security | Server-only credential, bounded JSON intake, input schema, same-origin browser checks, provider cooldown and timeouts. Pattern/exact-configured-key scan found no matches in submission files or branch-reachable history. A previously rejected credential remains in the local reflog only. |
 | Efficiency | Per-event route memoization, cached weather, async chart split, 400-event audit limit. Planning clones mutable state and is designed for the small scenario graph. |
-| Testing | 35 Vitest tests passed and 0 failed, including the 21 original tests. Browser smoke includes mocked provider results. Production weather and no-key fallback were independently exercised. |
+| Testing | 53 Vitest tests passed and 0 failed, including all 39 pre-audit tests. Use `npm run test:coverage` for engine, service, schema and server coverage. Browser smoke includes mocked provider results. Production weather and no-key fallback were independently exercised. |
 | Accessibility | Zero automated axe findings in the nine tested views. Mobile drawer focus, Escape, desktop navigation and reduced-motion behavior were exercised. This was a targeted audit. |
 | Problem Statement Alignment | The allocation and replanning path is implemented and exercised. Road, stock and incident truth are simulation data. Live regional weather and optional device reports are labeled separately. |
-| Google Services | Google Maps location handoff, Gemini server integration and Cloud Run packaging. Credentialed Gemini success and an actual Cloud Run deployment remain unverified. |
+| Google Services | Google Maps location handoff, Gemini server integration and Cloud Run packaging. Credentialed Gemini briefing and intake were verified on Vercel. A Cloud Run deployment remains unverified. |

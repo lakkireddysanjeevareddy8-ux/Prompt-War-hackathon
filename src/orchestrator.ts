@@ -1,8 +1,8 @@
-import { auditLimit, supplies, open, type Agent, type Event, type Mission, type State, type Urgency } from './model'
+import { auditLimit, supplies, open, type Agent, type Event, type Mission, type Route, type State, type Urgency } from './model'
 import { demand, score } from './agents/demand'
 import { fleet } from './agents/fleet'
 import { inventory, reserved } from './agents/inventory'
-import { join, routing } from './agents/routing'
+import { createRouter, join } from './agents/routing'
 import { safety } from './agents/safety'
 import { verification } from './agents/verification'
 import { weather } from './agents/weather'
@@ -34,14 +34,27 @@ function release(s: State,m: Mission,reason: string) {
   m.hold = reason
   log(s,'Fleet',reason,m)
 }
+function reconsiderApprovals(s: State,route: (from:string,to:string)=>Route|undefined) {
+  const approvals=s.missions.filter(m=>m.status==='approval')
+  if (approvals.length===0) return
+  const pending=new Set(approvals.map(m=>m.request))
+  const active=new Set(s.missions.filter(m=>m.status!=='released').map(m=>m.request))
+  const withoutApprovals={...s,missions:s.missions.filter(m=>m.status!=='approval')}
+  const candidates=s.requests.filter(r=>{
+    if (pending.has(r.id)) return true
+    if (active.has(r.id)) return false
+    const vehicles=fleet(withoutApprovals,r.units)
+    return inventory(withoutApprovals,r.supply,r.units).some(w=>
+      route(w.site,r.site)&&vehicles.some(v=>route(v.site,w.site)))
+  })
+  if (demand(candidates).slice(0,approvals.length).some(r=>!pending.has(r.id))) {
+    for (const m of approvals) release(s,m,`${m.id} reopened for higher-priority demand.`)
+  }
+}
+
 function replan(s: State,reason: string) {
   const { excluded, slowdown, regional } = environment(s)
-  const routes = new Map<string, ReturnType<typeof routing>>()
-  const route = (from: string,to: string) => {
-    const key = JSON.stringify([from,to])
-    if (!routes.has(key)) routes.set(key,routing(s.roads,excluded,slowdown,from,to))
-    return routes.get(key)
-  }
+  const route=createRouter(s.roads,excluded,slowdown)
   const assigned = s.missions.filter(open)
   if (reason === 'stock') {
     // Release lower-priority reservations first when a recount reduces stock.
@@ -63,7 +76,7 @@ function replan(s: State,reason: string) {
       release(s,m,`${m.id} lost its route after ${reason}. Trying alternate resources.`)
       continue
     }
-    if (m.loaded && v.broken && next) {
+    if (m.loaded && v.broken && next && !s.stopped) {
       const replacement = fleet(s,r.units).find(candidate=>candidate.site===v.site)
       if (replacement) {
         m.vehicle = replacement.id
@@ -80,6 +93,7 @@ function replan(s: State,reason: string) {
       }
       continue
     }
+    if (m.status==='held'&&s.stopped) continue
     if (m.status === 'held' || next.roads.join('|') !== m.route.roads.join('|') || next.minutes !== m.route.minutes) {
       if (m.status === 'held') m.status = 'active'
       m.hold = undefined
@@ -88,6 +102,7 @@ function replan(s: State,reason: string) {
     }
   }
   if (s.stopped) return
+  if (reason==='priority'||reason==='request'||reason==='request-batch') reconsiderApprovals(s,route)
   const served = new Set(s.missions.filter(m=>m.status!=='released').map(m=>m.request))
   for (const r of demand(s.requests).filter(r=>!served.has(r.id))) {
     const sources = inventory(s,r.supply,r.units)
@@ -284,14 +299,6 @@ export function dispatch(previous: State,event: Event): State {
       break
     }
     default: throw new Error('Unknown operation.')
-  }
-  if (!s.stopped && (event.type==='priority'||event.type==='request'||event.type==='request-batch')) {
-    const pending = new Set(s.missions.filter(m=>m.status==='approval').map(m=>m.request))
-    const candidates = s.requests.filter(r=>pending.has(r.id)||!s.missions.some(m=>m.request===r.id&&m.status!=='released'))
-    const order = demand(candidates)
-    if (order.slice(0,pending.size).some(r=>!pending.has(r.id))) {
-      for (const m of s.missions.filter(m=>m.status==='approval')) release(s,m,`${m.id} reopened for higher-priority demand.`)
-    }
   }
   replan(s,event.type)
   s.audit=s.audit.slice(-auditLimit)

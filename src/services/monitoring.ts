@@ -1,5 +1,6 @@
 import { deterministicBriefing, type Briefing, type Counts } from '../../shared/briefing'
 import type { WeatherResult } from '../../server/integrations'
+import { validObservation } from '../agents/fieldWeather'
 async function query(path: string,signal: AbortSignal) {
   const response=await fetch(path,{signal,headers:{Accept:'application/json'}})
   if (!response.ok) throw new Error('Service unavailable')
@@ -8,7 +9,7 @@ async function query(path: string,signal: AbortSignal) {
 export async function getWeather(signal: AbortSignal): Promise<WeatherResult> {
   try {
     const data=await query('/api/weather',signal) as WeatherResult
-    if (data?.source==='live'||data?.source==='stale') return data
+    if ((data?.source==='live'||data?.source==='stale')&&validObservation(data)&&Number.isFinite(data.temperature)) return data
   } catch { /* The simulation continues with its own weather inputs. */ }
   return {source:'unavailable'}
 }

@@ -2,7 +2,13 @@
 
 **Every Second. Every Resource. Every Life.**
 
-RESQ SWARM is a browser-based emergency logistics simulator for a fictional flood response around Vijayawada, Andhra Pradesh. Seven specialized agents coordinate requests, road restrictions, inventory, vehicles and proof of delivery through a deterministic swarm orchestrator.
+**Chosen challenge vertical:** Emergency response and supply-chain logistics.
+
+**Target user persona:** A district emergency operations logistics coordinator responsible for prioritizing relief requests, allocating limited stock and vehicles, approving dispatches and recording delivery outcomes during a flood response.
+
+**Approach:** RESQ SWARM is a browser-based simulator for a fictional flood around Vijayawada, Andhra Pradesh. Seven specialized agents support a deterministic, auditable dispatch engine. Gemini structures incident reports and writes advisory briefings. The coordinator reviews model output before entering demand, and the dispatch engine enforces stock, capacity, road and approval constraints.
+
+[Open the deployed demo](https://resq-warrior.vercel.app/)
 
 ## Run locally
 
@@ -13,6 +19,7 @@ npm ci
 npm run dev
 npm run lint
 npm test
+npm run test:coverage
 npm run check
 npm run build
 npm start
@@ -35,7 +42,7 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 - `src/model.ts` holds strict domain types and the discriminated operator event union. `src/orchestrator.ts` stages each event on a cloned snapshot and commits once through the Zustand adapter.
 - `src/agents/` holds the seven independent planning and verification modules. Agent decisions pass through typed results and shared domain state. Structured audit entries record their actual outputs.
 - Demand orders requests by urgency tier and an affected-population modifier. Inventory subtracts outstanding reservations from on-hand stock. Fleet filters by capacity, availability and assignment uniqueness. Dispatch selects the lowest estimated total travel time over feasible vehicle and warehouse pairs.
-- Routing uses Dijkstra's algorithm over an undirected weighted graph. Weather identifies threshold-exposed roads and applies a travel-time factor. Safety excludes operator-closed and flooded roads from choices. The algorithm evaluates both the deadhead leg to the pickup hub and the delivery leg.
+- Routing uses Dijkstra's algorithm over an undirected weighted graph. The planner builds adjacency lists once per replan and reuses each origin's shortest-path tree for all candidate destinations. Weather identifies threshold-exposed roads and applies a travel-time factor. Safety excludes operator-closed and flooded roads from choices. The algorithm evaluates both the deadhead leg to the pickup hub and the delivery leg.
 - An uncollected assignment can be released and recalculated. Loaded inventory is debited once. If a vehicle breaks down while loaded, cargo transfers only when an eligible replacement is already at its location. Otherwise the mission holds until recovery or repair. An arrived vehicle retains its cargo and assignment until receipt confirmation.
 - The local storage adapter uses versioned snapshots and validates the stored topology, references, assignments and audit before restoring. It retains the latest 400 events and preserves their sequence numbers. Older snapshots retain their original request and mission data. Replay covers the retained events. Sessions continue in memory if persistence fails.
 - Mission explanations use the actual allocation score, available stock, vehicle capacity, route ETA and rejected candidates recorded at planning time. Mission Control also shows the current route, restrictions context and operator action.
@@ -44,11 +51,19 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 - The dependency-free Node production server keeps provider integrations server side. It validates briefing inputs, applies bounded timeouts and concurrency, caches readings and successful briefings, and serves the built SPA with security headers.
 - Controls have accessible names, visible focus, programmatic status/error announcements and keyboard alternatives for map marker inspection. Route health and chart data also appear as text. The layout responds to narrow screens and respects reduced-motion preferences.
 
+## Decision-making rules and assumptions
+
+- **Prioritize:** Score each request as urgency tier × 100 plus `min(99, floor(affected people / 25))`. Sort higher scores first and break ties by request ID. Reconsider pending approvals when a higher-ranked request could use the available and pending resources.
+- **Allocate:** Check unreserved inventory and available vehicle capacity. Compare feasible vehicle-to-hub and hub-to-site paths. Choose the lowest combined ETA, then prefer the smaller vehicle at equal ETA. This is greedy priority allocation and does not solve a fleet-wide scheduling problem.
+- **Replan or hold:** Exclude closed links, recalculate times and release unusable pre-pickup reservations. Cargo already loaded stays on a held mission when no safe modeled route or co-located replacement exists. Emergency stop blocks new dispatches, movement and cargo transfer.
+- **Verify:** Require arrival at the modeled destination and an operator-entered receipt before marking delivery. Neither Gemini output nor a GPS report certifies delivery.
+- **Assumptions:** The road graph, requests, stock, capacity and fleet movement are simulation inputs. Regional weather can pad ETA. It cannot verify a road hazard. Each relief request uses one hub and one vehicle. The browser is the system of record for one operator's simulation, and there is no shared incident database or continuous fleet telemetry.
+
 ## Evaluation scenarios
 
 | Scenario | Expected behavior |
 |---|---|
-| Rainfall rises above 65 mm | Budameru crossing closes and affected routes recompute |
+| Rainfall reaches 65 mm | Budameru crossing closes and affected routes recompute |
 | All access roads to a destination close | Unloaded request returns to the queue with an intervention reason, or loaded cargo holds |
 | Warehouse count drops below reservations | Reservations are released until the new count is feasible and alternate allocations are attempted |
 | Assigned vehicle breaks down | Unloaded cargo is reassigned where feasible, loaded cargo transfers locally or holds |
@@ -67,12 +82,13 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`
 | Verification | Result |
 |---|---|
 | `npm run lint` and `npm run check` | Passed |
-| `npm test` | 35 passed, 0 failed across four files. All 21 original tests retained. |
+| `npm test` | 53 passed, 0 failed across eight files, including all 39 pre-audit tests. |
+| `npm run test:coverage` | V8 measured 93.28% lines, 84.45% branches, 89.02% statements and 92.69% functions in the engine, service adapters, shared schemas and server. UI components are excluded and checked separately in Chromium. |
 | `npm run build` | Passed. Vite emitted non-blocking warnings about Framer Motion's `use client` directives. |
 | Desktop/mobile smoke and axe | Passed with test-provider Gemini and GPS data. Zero automated violations across the nine views tested. |
 | Credential-free production API | `/healthz` returned 200. In an offline fixture, weather reported unavailable, briefing used the deterministic fallback and intake opened manual review. Zero Gemini calls were attempted. |
 | Static-host browser smoke | Passed with API endpoints returning 404. Manual intake, simulated movement and local briefing remained usable. |
-| Live providers | A separate production request returned live Open-Meteo data. Gemini reached Google, which returned `403 PERMISSION_DENIED` with reason `CONSUMER_SUSPENDED`. Successful Gemini generation was verified only against mocked provider output. |
+| Live providers | The published demo returned live Open-Meteo weather and `source: gemini` for briefing and intake. The production draft passed validation, and the swarm created and allocated two requests after operator approval. Production currently reports an invalid configured model and selects the working default. |
 | Git and credentials | One local and one remote branch, both named `main`. Submission source is under 0.4 MB. A credential scan found no matches in submission files or branch-reachable history. The first rejected push contained a credential in an amended commit that remains in the local reflog only. Rotate it if it is still active. |
 | Hosting | The Node production server and health endpoint passed locally, including a custom `PORT`. Docker and Cloud Run configuration were reviewed. Container execution and hosted deployment remain unverified. |
 
@@ -109,7 +125,7 @@ Vercel briefing and intake responses report the selected model ID in `X-Resq-Gem
 After an authorized deployment, verify the JSON endpoints in PowerShell:
 
 ```powershell
-$base = 'https://prompt-war-hackathon-amber.vercel.app'
+$base = 'https://resq-warrior.vercel.app'
 Invoke-RestMethod "$base/healthz"
 Invoke-RestMethod "$base/api/weather"
 Invoke-RestMethod "$base/api/briefing"  # Vercel readiness and required query fields
@@ -126,7 +142,7 @@ Run from the repository root only after approving the Phase 2 push. The current 
 ```powershell
 git status --short --branch
 git check-ignore -- .env
-git add -- README.md docs server shared src scripts vercel.json package.json package-lock.json tsconfig.json eslint.config.js
+git add -- README.md docs server shared src scripts vercel.json package.json package-lock.json tsconfig.json eslint.config.js vitest.config.ts
 git diff --cached --check
 git diff --cached --stat
 git commit -m "Prepare RESQ SWARM Phase 2 competition submission"

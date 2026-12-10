@@ -1,6 +1,7 @@
 import { seed } from '../seed'
-import { dispatch } from '../orchestrator'
-import { auditLimit, open, supplies, type State } from '../model'
+import { dispatch, environment } from '../orchestrator'
+import { reserved } from '../agents/inventory'
+import { auditLimit, open, supplies, type Mission, type State } from '../model'
 import { validObservation, validPosition } from '../agents/fieldWeather'
 export const storageKey = 'resq-swarm:v1'
 export type StoragePort = Pick<Storage,'getItem'|'setItem'>
@@ -38,6 +39,28 @@ function valid(s: State) {
       typeof m.decision.weather==='string'&&Array.isArray(m.decision.alternatives)&&m.decision.alternatives.every(a=>typeof a==='string')) &&
     m.route.roads.every((id,i)=>s.roads.some(r=>r.id===id &&
       ((r.a===m.route.nodes[i]&&r.b===m.route.nodes[i+1])||(r.b===m.route.nodes[i]&&r.a===m.route.nodes[i+1]))))
+  const roads=new Map(s.roads.map(road=>[road.id,road]))
+  const {excluded,slowdown}=environment(s)
+  function validMission(m:Mission) {
+    const request=s.requests.find(r=>r.id===m.request)
+    const vehicle=s.vehicles.find(v=>v.id===m.vehicle)
+    if (!request||!vehicle||vehicle.capacity<request.units||
+      !/^M\d{3,}$/.test(m.id)||Number(m.id.slice(1))>=s.nextMission||
+      !s.warehouses.some(w=>w.site===m.warehouse)||
+      !['approval','active','held','arrived','delivered','released'].includes(m.status)||
+      typeof m.loaded!=='boolean'||!route(m)) return false
+    if (m.route.nodes.at(-1)!==request.site || (open(m)&&vehicle.site!==m.route.nodes[0])) return false
+    if (m.status==='arrived'||m.status==='delivered') {
+      if (!m.loaded||m.route.roads.length!==0||m.route.minutes!==0) return false
+    }
+    if (m.status==='approval'||m.status==='active') {
+      if (vehicle.broken||m.status==='approval'&&m.loaded||m.route.roads.some(id=>excluded.has(id))) return false
+      const minutes=m.route.roads.reduce((sum,id)=>sum+Math.ceil(roads.get(id)!.minutes*slowdown),0)
+      if (m.route.minutes!==minutes) return false
+    }
+    if (m.status==='delivered' && (typeof m.proof!=='string'||m.proof.trim().length<3||m.proof.length>80)) return false
+    return (m.proof===undefined||typeof m.proof==='string') && (m.hold===undefined||typeof m.hold==='string')
+  }
   return s.warehouses.length===network.warehouses.length &&
     distinct(s.warehouses.map(w=>w.site)) &&
     s.warehouses.every(w=>network.warehouses.some(n=>n.site===w.site)&&supplies.every(k=>integer(w.stock[k]))) &&
@@ -50,13 +73,8 @@ function valid(s: State) {
       (r.reason===undefined||typeof r.reason==='string')) &&
     distinct(s.missions.map(m=>m.id)) && distinct(s.missions.filter(open).map(m=>m.vehicle)) &&
     distinct(s.missions.filter(m=>m.status!=='released').map(m=>m.request)) &&
-    s.missions.every(m=>/^M\d{3,}$/.test(m.id) && Number(m.id.slice(1))<s.nextMission &&
-      s.requests.some(r=>r.id===m.request&&s.vehicles.some(v=>v.id===m.vehicle&&v.capacity>=r.units)) &&
-      s.warehouses.some(w=>w.site===m.warehouse) &&
-      ['approval','active','held','arrived','delivered','released'].includes(m.status) &&
-      typeof m.loaded==='boolean' && route(m) && (!open(m)||s.vehicles.some(v=>v.id===m.vehicle&&v.site===m.route.nodes[0])) &&
-      (m.status!=='arrived'&&m.status!=='delivered'||m.loaded) &&
-      (m.proof===undefined||typeof m.proof==='string') && (m.hold===undefined||typeof m.hold==='string')) &&
+    s.missions.every(validMission) &&
+    s.warehouses.every(w=>supplies.every(supply=>reserved(s,w.site,supply)<=w.stock[supply])) &&
     s.audit.length<=s.seq && (s.seq===0||s.audit.length>0) && s.audit.every((a,i)=>a.seq===s.seq-s.audit.length+i+1 && integer(a.tick) && a.tick<=s.tick &&
       ['Weather','Demand','Inventory','Routing','Fleet','Safety','Verification','Operator'].includes(a.agent) &&
       typeof a.text==='string' && (!a.mission || (s.missions.some(m=>m.id===a.mission?.id) && route(a.mission))))

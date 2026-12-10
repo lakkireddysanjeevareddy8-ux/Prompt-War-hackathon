@@ -10,10 +10,12 @@ describe('Gemini briefing gateway',()=>{
     expect(parseCounts(new URLSearchParams(query))).toEqual(counts)
     expect(parseCounts(new URLSearchParams(query.replace('held=1','held=7')))).toBeUndefined()
     expect(parseCounts(new URLSearchParams(query.replace('open=4','open=<script>')))).toBeUndefined()
+    expect(parseCounts(new URLSearchParams(query+'&open=5'))).toBeUndefined()
+    expect(parseCounts(new URLSearchParams(query+'&unknown=5'))).toBeUndefined()
   })
   it('uses the key only in a Google request header and caches a successful result',async()=>{
     const upstream=vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
-      candidates:[{content:{parts:[{thought:true,text:'internal'},{text:'Four missions are open.'}]}}],
+      candidates:[{finishReason:'STOP',content:{parts:[{thought:true,text:'internal'},{text:'Four missions are open.'}]}}],
     })))
     const generate=createGemini(upstream,'test-secret','gemini-2.5-flash-lite')
     expect(await generate(counts)).toEqual({source:'gemini',text:'Four missions are open.'})
